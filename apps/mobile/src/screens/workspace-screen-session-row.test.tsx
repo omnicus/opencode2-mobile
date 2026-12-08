@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import * as Haptics from "expo-haptics";
 import type { ReactNode } from "react";
 import { StyleSheet } from "react-native";
-import type { FollowedInboxRow } from "../state/followed-project-inbox";
+import type { InboxRow } from "../state/session-inbox";
 import { palette, pressedOpacity } from "../theme";
 import {
   runSessionRowAction,
@@ -271,7 +271,7 @@ test("the accessibility label lists the branch or worktree, status, read state, 
   ).toBe("Open session Untitled session. Project. Branch main. Question. Updated 5 minutes ago");
 });
 
-function renderRow(input: FollowedInboxRow, branch?: string) {
+function renderRow(input: InboxRow, branch?: string) {
   const handlers = {
     onActions: jest.fn(),
     onArchive: jest.fn(),
@@ -282,16 +282,11 @@ function renderRow(input: FollowedInboxRow, branch?: string) {
   return { ...view, handlers, ...handlers };
 }
 
-function rowElement(
-  input: FollowedInboxRow,
-  handlers: Handlers,
-  largeText = false,
-  branch?: string,
-) {
+function rowElement(input: InboxRow, handlers: Handlers, largeText = false, branch?: string) {
   return <SessionRow branch={branch} largeText={largeText} row={input} {...handlers} />;
 }
 
-function row(input: Partial<FollowedInboxRow> = {}): FollowedInboxRow {
+function row(input: Partial<InboxRow> = {}): InboxRow {
   const item = input.session ?? session();
   return {
     active: false,

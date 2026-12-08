@@ -3,12 +3,8 @@ import type {
   SessionInfo,
   SessionsResponse,
 } from "@opencode2-mobile/opencode-adapter";
-import type {
-  FollowedInboxRow,
-  FollowedInboxSections,
-  FollowedInboxStatus,
-} from "../state/followed-project-inbox";
-import type { AttentionCoverage } from "../state/followed-projects-context";
+import type { InboxRow, InboxSections, InboxStatus } from "../state/session-inbox";
+import type { AttentionCoverage } from "../state/workspace-selection-context";
 import type { CollapsibleInboxSection } from "../storage/session-inbox-repository";
 
 type Project = ProjectListOutput[number];
@@ -95,23 +91,6 @@ export function pendingShortcutLabels(pendingCount: number) {
   return {
     accessibilityLabel: `${pendingCount} known ${pendingCount === 1 ? "request" : "requests"}`,
     label: pendingCount > 99 ? "Needs you 99+" : `Needs you ${pendingCount}`,
-  };
-}
-
-export function selectFollowedProject(
-  projects: readonly Project[],
-  followedProjectIds: readonly string[],
-  defaultProjectId: string | undefined,
-  defaultDirectory: string | undefined,
-) {
-  const followedProjects = projects.filter((project) => followedProjectIds.includes(project.id));
-  const project =
-    followedProjects.find((candidate) => candidate.id === defaultProjectId) ?? followedProjects[0];
-  if (!project) return undefined;
-  return {
-    directory:
-      project.id === defaultProjectId && defaultDirectory ? defaultDirectory : project.canonical,
-    id: project.id,
   };
 }
 
@@ -227,7 +206,7 @@ export const workspaceSectionLabels: Record<CollapsibleInboxSection, string> = {
   working: "Working",
 };
 
-export const inboxStatusLabels: Record<Exclude<FollowedInboxStatus, "ready">, string> = {
+export const inboxStatusLabels: Record<Exclude<InboxStatus, "ready">, string> = {
   approval: "Approval",
   done: "Done",
   failed: "Failed",
@@ -243,15 +222,15 @@ export type WorkspaceInboxItem =
       section: CollapsibleInboxSection;
       type: "header";
     }
-  | { key: string; row: FollowedInboxRow; type: "session" };
+  | { key: string; row: InboxRow; type: "session" };
 
-function sessionItem(row: FollowedInboxRow): WorkspaceInboxItem {
+function sessionItem(row: InboxRow): WorkspaceInboxItem {
   return { key: row.session.id, row, type: "session" };
 }
 
 function collapsibleSection(
   section: CollapsibleInboxSection,
-  rows: readonly FollowedInboxRow[],
+  rows: readonly InboxRow[],
   expanded: boolean,
 ): WorkspaceInboxItem[] {
   if (rows.length === 0) return [];
@@ -265,7 +244,7 @@ function collapsibleSection(
 // follows under a header that collapses it. Working is not in the list: it docks below it, so
 // a long Recent list never buries running sessions.
 export function workspaceInboxItems(
-  inbox: FollowedInboxSections,
+  inbox: InboxSections,
   expanded: { archived: boolean },
 ): WorkspaceInboxItem[] {
   return [
@@ -275,7 +254,7 @@ export function workspaceInboxItems(
   ];
 }
 
-export function searchResultItems(inbox: FollowedInboxSections) {
+export function searchResultItems(inbox: InboxSections) {
   return [...inbox.needsYou, ...inbox.working, ...inbox.recent, ...inbox.archived]
     .sort(
       (first, second) =>

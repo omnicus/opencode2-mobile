@@ -164,7 +164,7 @@ export function NewSessionScreen({ navigation }: Props) {
   const creating = createMutation.isPending;
   const browserState = newSessionBrowserState(selection, defaultLocationQuery);
   const ready = browserState === "projects" && Boolean(project && locationChoice);
-  const pickerDisabled = creating || selection.preferencesSaving;
+  const pickerDisabled = creating;
 
   function chooseProject(next: Project) {
     if (pickerDisabled) return;
@@ -204,8 +204,8 @@ export function NewSessionScreen({ navigation }: Props) {
           browsing={browsing}
           collapsed={projectsCollapsed && Boolean(project)}
           deferredSearch={deferredSearch}
+          defaultProjectID={defaultLocationQuery.data?.project.id}
           disabled={pickerDisabled}
-          followedProjectIds={selection.followedProjectIds}
           locationKey={locationChoice?.key}
           locations={locations}
           onBrowse={() => setBrowsing(true)}
@@ -231,6 +231,7 @@ export function NewSessionScreen({ navigation }: Props) {
           }}
           onSearch={setSearch}
           projects={selection.projects}
+          recentProjectIds={selection.recentProjectIds}
           search={search}
           selectedProjectID={project?.id}
         />
@@ -240,7 +241,7 @@ export function NewSessionScreen({ navigation }: Props) {
             client={client}
             connectionID={connectionID}
             creating={creating}
-            disabled={!ready || creating || selection.preferencesSaving}
+            disabled={!ready || creating}
             draft={draft}
             favorites={favorites}
             // Agent, model, and mention choices belong to one connection's catalog.
@@ -289,11 +290,8 @@ function newSessionBrowserState(
   defaultLocationQuery: DefaultLocationQuery,
 ) {
   return projectBrowserState({
-    loadFailed: Boolean(
-      selection.projectsError || selection.preferencesError || defaultLocationQuery.isError,
-    ),
-    loading:
-      selection.preferencesLoading || selection.projectsLoading || defaultLocationQuery.isPending,
+    loadFailed: Boolean(selection.projectsError || defaultLocationQuery.isError),
+    loading: selection.projectsLoading || defaultLocationQuery.isPending,
     projectCount: selection.projects.length,
   });
 }
@@ -303,8 +301,8 @@ function NewSessionPicker({
   browsing,
   collapsed,
   deferredSearch,
+  defaultProjectID,
   disabled,
-  followedProjectIds,
   locationKey,
   locations,
   onBrowse,
@@ -315,6 +313,7 @@ function NewSessionPicker({
   onRetry,
   onSearch,
   projects,
+  recentProjectIds,
   search,
   selectedProjectID,
 }: {
@@ -322,8 +321,8 @@ function NewSessionPicker({
   browsing: boolean;
   collapsed: boolean;
   deferredSearch: string;
+  defaultProjectID: string | undefined;
   disabled: boolean;
-  followedProjectIds: string[];
   locationKey: string | undefined;
   locations: LocationChoice[];
   onBrowse: () => void;
@@ -334,10 +333,10 @@ function NewSessionPicker({
   onRetry: () => void;
   onSearch: (search: string) => void;
   projects: Project[];
+  recentProjectIds: string[];
   search: string;
   selectedProjectID: string | undefined;
 }) {
-  const followed = new Set(followedProjectIds);
   const selectedProject = projects.find((candidate) => candidate.id === selectedProjectID);
   let content: ReactNode;
   if (browserState !== "projects") {
@@ -351,14 +350,7 @@ function NewSessionPicker({
           disabled={disabled}
           icon="folder"
           label={projectLabel(selectedProject)}
-          note={
-            [
-              locations.length > 1 ? location?.label : undefined,
-              followed.has(selectedProject.id) ? undefined : "Will be added to Sessions",
-            ]
-              .filter(Boolean)
-              .join(" · ") || undefined
-          }
+          note={locations.length > 1 ? location?.label : undefined}
           onPress={onExpand}
           selected
         />
@@ -368,12 +360,11 @@ function NewSessionPicker({
     content = (
       <ProjectSearch
         deferredSearch={deferredSearch}
-        followed={followed}
-        followedProjectIds={followedProjectIds}
         onChoose={onChooseProject}
         onClose={onCloseSearch}
         onSearch={onSearch}
         projects={projects}
+        recentProjectIds={recentProjectIds}
         search={search}
       />
     );
@@ -381,13 +372,12 @@ function NewSessionPicker({
     content = (
       <ProjectPicker
         disabled={disabled}
-        followed={followed}
         locationKey={locationKey}
         locations={locations}
         onBrowse={onBrowse}
         onChooseLocation={onChooseLocation}
         onChooseProject={onChooseProject}
-        projects={pickerProjects(projects, followedProjectIds, selectedProjectID)}
+        projects={pickerProjects(projects, recentProjectIds, selectedProjectID, defaultProjectID)}
         selectedProjectID={selectedProjectID}
       />
     );
@@ -643,7 +633,7 @@ function useCreateSessionMutation({
       createAbortRef.current?.abort();
       createAbortRef.current = controller;
       try {
-        const created = await createSessionInProject(client, selection, request, controller);
+        const created = await createSessionInProject(client, request, controller);
         // The message moves to the new session's encrypted draft, and the session screen
         // sends it from there, so a failed send leaves the text in its composer.
         const handedOff = await writeSessionDraft(db, {
@@ -702,7 +692,6 @@ function useCreateSessionMutation({
 
 async function createSessionInProject(
   client: OpenCodeClient,
-  selection: WorkspaceSelection,
   { agent, model, project, requested }: CreateRequest,
   controller: AbortController,
 ) {
@@ -710,9 +699,6 @@ async function createSessionInProject(
     signal: controller.signal,
   });
   if (location.project.id !== project.id) throw new Error("LOCATION_PROJECT_MISMATCH");
-  if (!selection.followedProjectIds.includes(project.id)) {
-    await selection.setFollowedProjectIds([...selection.followedProjectIds, project.id]);
-  }
   const session = await createOpenCodeSession(
     client,
     location,
@@ -784,7 +770,6 @@ function NewSessionHeader({
 
 function ProjectPicker({
   disabled,
-  followed,
   locationKey,
   locations,
   onBrowse,
@@ -794,7 +779,6 @@ function ProjectPicker({
   selectedProjectID,
 }: {
   disabled: boolean;
-  followed: ReadonlySet<string>;
   locationKey: string | undefined;
   locations: LocationChoice[];
   onBrowse: () => void;
@@ -814,7 +798,6 @@ function ProjectPicker({
               disabled={disabled}
               icon="folder"
               label={projectLabel(project)}
-              note={followed.has(project.id) ? undefined : "Will be added to Sessions"}
               onPress={() => onChooseProject(project)}
               selected={selected}
             />
@@ -910,24 +893,22 @@ function PickerRow({
 
 function ProjectSearch({
   deferredSearch,
-  followed,
-  followedProjectIds,
   onChoose,
   onClose,
   onSearch,
   projects,
+  recentProjectIds,
   search,
 }: {
   deferredSearch: string;
-  followed: ReadonlySet<string>;
-  followedProjectIds: string[];
   onChoose: (project: Project) => void;
   onClose: () => void;
   onSearch: (search: string) => void;
   projects: Project[];
+  recentProjectIds: string[];
   search: string;
 }) {
-  const matches = matchingProjects(orderProjects(projects, followedProjectIds), deferredSearch);
+  const matches = matchingProjects(orderProjects(projects, recentProjectIds), deferredSearch);
   const emptyCopy = emptyProjectListCopy(true, search);
   return (
     <View style={styles.search}>
@@ -961,11 +942,7 @@ function ProjectSearch({
             icon="folder"
             key={project.id}
             label={projectLabel(project)}
-            note={
-              followed.has(project.id)
-                ? sanitizeTranscriptText(project.canonical, 1_024)
-                : `${sanitizeTranscriptText(project.canonical, 1_024)} · Will be added to Sessions`
-            }
+            note={sanitizeTranscriptText(project.canonical, 1_024)}
             onPress={() => onChoose(project)}
             selected={false}
           />

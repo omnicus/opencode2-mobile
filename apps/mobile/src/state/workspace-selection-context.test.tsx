@@ -10,8 +10,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 import { Pressable, Text } from "react-native";
 import type { SessionInboxPreferences } from "../storage/session-inbox-repository";
 import { ConnectionEventQueryBridge } from "./connection-event-query-bridge";
-import { FollowedProjectsProvider, useFollowedProjects } from "./followed-projects-context";
 import { openCodeQueryKeys } from "./open-code-query-keys";
+import { useWorkspaceSelection, WorkspaceSelectionProvider } from "./workspace-selection-context";
 
 type InteractionOutput<T> = { data: T[]; location: ReturnType<typeof mockResolvedLocation> };
 type ListFormsCall = (
@@ -61,7 +61,24 @@ const defaultListProjectSessions: ListProjectSessionsCall = async (_client, proj
       : mockSession("ses_beta", projectID, "/b/sub", 2),
   ],
 });
+// Per-project fixture data. The server lists every project's sessions in one list, so the adapter
+// mock below joins them.
 const mockListProjectSessions = jest.fn<ListProjectSessionsCall>(defaultListProjectSessions);
+type ListServerSessionsCall = (
+  client: unknown,
+  input: { archived?: boolean; search?: string },
+  options?: { signal?: AbortSignal },
+) => Promise<{ cursor: { next?: string }; data: ReturnType<typeof mockSession>[] }>;
+const listAllProjectSessions: ListServerSessionsCall = async (client, input, options) => {
+  const pages = await Promise.all(
+    ["project-a", "project-b"].map((projectID) =>
+      mockListProjectSessions(client, projectID, input, options),
+    ),
+  );
+  const next = pages.find((page) => page.cursor.next)?.cursor.next;
+  return { cursor: next ? { next } : {}, data: pages.flatMap((page) => page.data) };
+};
+const mockListServerSessions = jest.fn<ListServerSessionsCall>(listAllProjectSessions);
 const mockReplyPermission = jest.fn<ReplyPermissionCall>();
 const mockArchiveSession = jest.fn(async (..._args: unknown[]) => undefined);
 let mockEventLocations: LocationRef[] = [];
@@ -70,19 +87,8 @@ let mockSandboxes: string[] = [];
 let mockRevision = 1;
 let mockStatus: "connected" | "offline" = "connected";
 let mockConnectionUpdatedAtMs = 1;
-const mockTransaction = {
-  getFirstAsync: jest.fn(async () => ({ updated_at_ms: mockConnectionUpdatedAtMs })),
-  runAsync: jest.fn(async () => undefined),
-};
-const mockDb = {
-  getAllAsync: jest.fn(async () => [{ project_id: "project-a" }, { project_id: "project-b" }]),
-  getFirstAsync: jest.fn<() => Promise<{ connection_id: string } | null>>(async () => ({
-    connection_id: "connection-1",
-  })),
-  withExclusiveTransactionAsync: jest.fn(
-    async (task: (transaction: typeof mockTransaction) => Promise<void>) => task(mockTransaction),
-  ),
-};
+// The provider reads inbox preferences through the mocked repository, never SQL directly.
+const mockDb = {};
 
 jest.mock("expo-sqlite", () => ({ useSQLiteContext: () => mockDb }));
 // The inbox started before every fixture session finished.
@@ -127,8 +133,8 @@ jest.mock("@opencode2-mobile/opencode-adapter", () => ({
       time: { created: 1, updated: 1 },
     },
   ]),
-  listOpenCodeProjectSessions: (...args: Parameters<typeof mockListProjectSessions>) =>
-    mockListProjectSessions(...args),
+  listOpenCodeServerSessions: (...args: Parameters<ListServerSessionsCall>) =>
+    mockListServerSessions(...args),
   replyOpenCodePermissionRequest: (...args: Parameters<ReplyPermissionCall>) =>
     mockReplyPermission(...args),
 }));
@@ -154,21 +160,10 @@ beforeEach(() => {
   mockRevision = 1;
   mockStatus = "connected";
   mockConnectionUpdatedAtMs = 1;
-  mockDb.getAllAsync.mockImplementation(async () => [
-    { project_id: "project-a" },
-    { project_id: "project-b" },
-  ]);
-  mockDb.getFirstAsync.mockImplementation(async () => ({ connection_id: "connection-1" }));
-  mockDb.withExclusiveTransactionAsync.mockImplementation(
-    async (task: (transaction: typeof mockTransaction) => Promise<void>) => task(mockTransaction),
-  );
-  mockDb.withExclusiveTransactionAsync.mockClear();
-  mockTransaction.getFirstAsync.mockImplementation(async () => ({
-    updated_at_ms: mockConnectionUpdatedAtMs,
-  }));
-  mockTransaction.runAsync.mockClear();
   mockListProjectSessions.mockReset();
   mockListProjectSessions.mockImplementation(defaultListProjectSessions);
+  mockListServerSessions.mockReset();
+  mockListServerSessions.mockImplementation(listAllProjectSessions);
   mockListForms.mockReset();
   mockListPermissions.mockReset();
   mockGetOpenCodeLocation.mockReset();
@@ -214,7 +209,7 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-test("aggregates exact followed-project locations and bubbles child attention", async () => {
+test("lists every project's sessions, checks their exact locations, and bubbles child attention", async () => {
   const queryClient = new QueryClient({
     defaultOptions: {
       mutations: { networkMode: "always" },
@@ -223,18 +218,29 @@ test("aggregates exact followed-project locations and bubbles child attention", 
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <FollowedProjectsProvider>
+      <WorkspaceSelectionProvider>
         <Capture />
-      </FollowedProjectsProvider>
+      </WorkspaceSelectionProvider>
     </QueryClientProvider>,
   );
 
   await waitFor(() => expect(screen.getByText("complete:2:2:0")).toBeOnTheScreen());
   expect(screen.getByText("Alpha:ses_child:1:1")).toBeOnTheScreen();
   expect(screen.getByText("Beta:ses_beta:0:1")).toBeOnTheScreen();
+  expect(screen.getByText("recent-projects:project-a,project-b")).toBeOnTheScreen();
+  // One list across the server, with no project or directory filter.
+  expect(mockListServerSessions).toHaveBeenCalledWith(
+    {},
+    { archived: false, limit: 30, order: "desc", parentID: null },
+    expect.anything(),
+  );
+  for (const call of mockListServerSessions.mock.calls) {
+    expect(call[1]).not.toHaveProperty("project");
+    expect(call[1]).not.toHaveProperty("directory");
+  }
+  // Only where sessions live. The project root "/b" holds no session, so it is not initialized.
   expect(mockListPermissions.mock.calls.map((call) => call[1].directory).sort()).toEqual([
     "/a",
-    "/b",
     "/b/sub",
   ]);
 
@@ -259,9 +265,9 @@ test("does not treat normal session pagination as failed attention coverage", as
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <FollowedProjectsProvider>
+      <WorkspaceSelectionProvider>
         <Capture />
-      </FollowedProjectsProvider>
+      </WorkspaceSelectionProvider>
     </QueryClientProvider>,
   );
 
@@ -279,9 +285,9 @@ test("keeps permission replies attached to the request's exact location", async 
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <FollowedProjectsProvider>
+      <WorkspaceSelectionProvider>
         <Capture />
-      </FollowedProjectsProvider>
+      </WorkspaceSelectionProvider>
     </QueryClientProvider>,
   );
 
@@ -310,22 +316,22 @@ test("starts a fresh reconciliation revision and includes event locations", asyn
   });
   const renderTree = () => (
     <QueryClientProvider client={queryClient}>
-      <FollowedProjectsProvider>
+      <WorkspaceSelectionProvider>
         <Capture />
-      </FollowedProjectsProvider>
+      </WorkspaceSelectionProvider>
     </QueryClientProvider>
   );
   const view = render(renderTree());
   await waitFor(() => expect(screen.getByText("complete:2:2:0")).toBeOnTheScreen());
-  expect(activeListCalls()).toBe(2);
-  // Each followed project also loads its archived roots once per revision.
-  expect(mockListProjectSessions.mock.calls.filter((call) => call[2].archived)).toHaveLength(2);
+  expect(activeListCalls()).toBe(1);
+  // The server's archived roots load once per revision, as one list.
+  expect(mockListServerSessions.mock.calls.filter((call) => call[1].archived)).toHaveLength(1);
 
   mockRevision = 2;
   mockEventLocations = [{ directory: "/a/event" }];
   view.rerender(renderTree());
 
-  await waitFor(() => expect(activeListCalls()).toBe(4));
+  await waitFor(() => expect(activeListCalls()).toBe(2));
   await waitFor(() =>
     expect(mockListPermissions.mock.calls.some((call) => call[1].directory === "/a/event")).toBe(
       true,
@@ -345,9 +351,9 @@ test("keeps the inbox populated while a new reconciliation revision loads", asyn
   });
   const renderTree = () => (
     <QueryClientProvider client={queryClient}>
-      <FollowedProjectsProvider>
+      <WorkspaceSelectionProvider>
         <Capture />
-      </FollowedProjectsProvider>
+      </WorkspaceSelectionProvider>
     </QueryClientProvider>
   );
   const view = render(renderTree());
@@ -365,7 +371,7 @@ test("keeps the inbox populated while a new reconciliation revision loads", asyn
   mockRevision += 1;
   view.rerender(renderTree());
 
-  await waitFor(() => expect(activeListCalls()).toBe(4));
+  await waitFor(() => expect(activeListCalls()).toBe(2));
   expect(screen.getByText("freshness:reconciling")).toBeOnTheScreen();
   expect(screen.getByText("Beta:ses_beta:0:1")).toBeOnTheScreen();
   expect(screen.getByText("Alpha:ses_child:1:1")).toBeOnTheScreen();
@@ -378,7 +384,7 @@ test("keeps the inbox populated while a new reconciliation revision loads", asyn
   queryClient.clear();
 });
 
-test("keeps a notification-owned global form visible outside followed projects", async () => {
+test("keeps a notification-owned global form visible outside listed sessions", async () => {
   mockAttentionLocations = [{ directory: "/outside" }];
   mockListPermissions.mockImplementation(async (_client, location) => ({
     data: [],
@@ -409,9 +415,9 @@ test("keeps a notification-owned global form visible outside followed projects",
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <FollowedProjectsProvider>
+      <WorkspaceSelectionProvider>
         <Capture />
-      </FollowedProjectsProvider>
+      </WorkspaceSelectionProvider>
     </QueryClientProvider>,
   );
 
@@ -431,9 +437,9 @@ test("keeps blocked work visible through disconnect and foreground reconciliatio
   });
   const renderTree = () => (
     <QueryClientProvider client={queryClient}>
-      <FollowedProjectsProvider>
+      <WorkspaceSelectionProvider>
         <Capture />
-      </FollowedProjectsProvider>
+      </WorkspaceSelectionProvider>
     </QueryClientProvider>
   );
   const view = render(renderTree());
@@ -455,32 +461,6 @@ test("keeps blocked work visible through disconnect and foreground reconciliatio
   queryClient.clear();
 });
 
-test("reloads followed IDs when the same profile points at a replacement server", async () => {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      mutations: { networkMode: "always" },
-      queries: { gcTime: Infinity, retry: false },
-    },
-  });
-  const renderTree = () => (
-    <QueryClientProvider client={queryClient}>
-      <FollowedProjectsProvider>
-        <Capture />
-      </FollowedProjectsProvider>
-    </QueryClientProvider>
-  );
-  const view = render(renderTree());
-  await waitFor(() => expect(screen.getByText("followed:project-a,project-b")).toBeOnTheScreen());
-
-  mockDb.getAllAsync.mockResolvedValueOnce([]);
-  mockConnectionUpdatedAtMs = 2;
-  view.rerender(renderTree());
-
-  await waitFor(() => expect(screen.getByText("followed:")).toBeOnTheScreen());
-  view.unmount();
-  queryClient.clear();
-});
-
 test("counts a failed permission and form pair as one failed location", async () => {
   mockListPermissions.mockImplementation(async (_client, location) => {
     if (location.directory === "/a") throw new Error("offline");
@@ -498,64 +478,14 @@ test("counts a failed permission and form pair as one failed location", async ()
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <FollowedProjectsProvider>
+      <WorkspaceSelectionProvider>
         <Capture />
-      </FollowedProjectsProvider>
+      </WorkspaceSelectionProvider>
     </QueryClientProvider>,
   );
 
-  await waitFor(() => expect(screen.getByText("locations:1:2")).toBeOnTheScreen());
+  await waitFor(() => expect(screen.getByText("locations:1:1")).toBeOnTheScreen());
   expect(screen.getByText("failed:Alpha:1")).toBeOnTheScreen();
-  view.unmount();
-  queryClient.clear();
-});
-
-test("drops cached locations and attention when a project is unfollowed", async () => {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      mutations: { networkMode: "always" },
-      queries: { gcTime: Infinity, retry: false },
-    },
-  });
-  const view = render(
-    <QueryClientProvider client={queryClient}>
-      <FollowedProjectsProvider>
-        <Capture />
-      </FollowedProjectsProvider>
-    </QueryClientProvider>,
-  );
-  await waitFor(() => expect(screen.getByText("complete:2:2:0")).toBeOnTheScreen());
-
-  fireEvent.press(screen.getByRole("button", { name: "Select Alpha location" }));
-  fireEvent.press(screen.getByRole("button", { name: "Follow only Beta" }));
-
-  await waitFor(() => expect(screen.getByText("followed:project-b")).toBeOnTheScreen());
-  await waitFor(() => expect(screen.getByText("complete:1:1:0")).toBeOnTheScreen());
-  expect(screen.queryByText(/^Alpha:/)).not.toBeOnTheScreen();
-  view.unmount();
-  queryClient.clear();
-});
-
-test("contains automatic first-follow persistence failures", async () => {
-  mockDb.getAllAsync.mockResolvedValueOnce([]);
-  mockDb.getFirstAsync.mockResolvedValueOnce(null);
-  mockDb.withExclusiveTransactionAsync.mockRejectedValueOnce(new Error("disk full"));
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      mutations: { networkMode: "always" },
-      queries: { gcTime: Infinity, retry: false },
-    },
-  });
-  const view = render(
-    <QueryClientProvider client={queryClient}>
-      <FollowedProjectsProvider>
-        <Capture />
-      </FollowedProjectsProvider>
-    </QueryClientProvider>,
-  );
-
-  await waitFor(() => expect(screen.getByText("preferences:error")).toBeOnTheScreen());
-  expect(mockDb.withExclusiveTransactionAsync).toHaveBeenCalledTimes(1);
   view.unmount();
   queryClient.clear();
 });
@@ -569,9 +499,9 @@ test("refreshes the displayed project search instead of the unfiltered feed", as
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <FollowedProjectsProvider>
+      <WorkspaceSelectionProvider>
         <Capture />
-      </FollowedProjectsProvider>
+      </WorkspaceSelectionProvider>
     </QueryClientProvider>,
   );
   await waitFor(() => expect(mockListProjectSessions).toHaveBeenCalled());
@@ -595,9 +525,11 @@ test("refreshes the displayed project search instead of the unfiltered feed", as
 });
 
 test.each([
-  ["/b/sub", "session-history"],
-  ["/b", "project-root"],
-])("keeps failed %s locations explicit until checks recover", async (directory, source) => {
+  // Sessions live at /b/sub. The project root /b is checked only once an event reports it.
+  ["/b/sub", "session-history", "locations:1:1"],
+  ["/b", "project-root", "locations:1:2"],
+])("keeps failed %s locations explicit until checks recover", async (directory, source, counts) => {
+  if (directory === "/b") mockAttentionLocations = [{ directory }];
   const original = mockListPermissions.getMockImplementation();
   if (!original) throw new Error("Missing permission fixture");
   mockListPermissions.mockImplementation(async (client, location, options) => {
@@ -609,12 +541,12 @@ test.each([
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <FollowedProjectsProvider>
+      <WorkspaceSelectionProvider>
         <Capture />
-      </FollowedProjectsProvider>
+      </WorkspaceSelectionProvider>
     </QueryClientProvider>,
   );
-  await waitFor(() => expect(screen.getByText("locations:1:2")).toBeOnTheScreen());
+  await waitFor(() => expect(screen.getByText(counts)).toBeOnTheScreen());
   await waitFor(() => expect(screen.getByText("freshness:current")).toBeOnTheScreen());
   expect(screen.getByText(`unavailable:Beta:${directory}:${source}:permissions`)).toBeOnTheScreen();
   expect(screen.getByText("incomplete:2:2:0")).toBeOnTheScreen();
@@ -658,9 +590,9 @@ test.each([
     });
     const view = render(
       <QueryClientProvider client={queryClient}>
-        <FollowedProjectsProvider>
+        <WorkspaceSelectionProvider>
           <Capture />
-        </FollowedProjectsProvider>
+        </WorkspaceSelectionProvider>
       </QueryClientProvider>,
     );
     await waitFor(() => expect(screen.getByText("complete:1:1:0")).toBeOnTheScreen());
@@ -712,9 +644,9 @@ test("does not resurrect a retired worktree from generic event hints when return
   });
   const tree = () => (
     <QueryClientProvider client={queryClient}>
-      <FollowedProjectsProvider>
+      <WorkspaceSelectionProvider>
         <Capture />
-      </FollowedProjectsProvider>
+      </WorkspaceSelectionProvider>
     </QueryClientProvider>
   );
   let view = render(tree());
@@ -767,9 +699,9 @@ test("fresh attention can reopen a retired location and an empty REST snapshot r
   });
   const tree = () => (
     <QueryClientProvider client={queryClient}>
-      <FollowedProjectsProvider>
+      <WorkspaceSelectionProvider>
         <Capture />
-      </FollowedProjectsProvider>
+      </WorkspaceSelectionProvider>
     </QueryClientProvider>
   );
   const view = render(tree());
@@ -856,9 +788,9 @@ test.each(["notification", "permission-event", "form-event", "cached-form"])(
     }
     const view = render(
       <QueryClientProvider client={queryClient}>
-        <FollowedProjectsProvider>
+        <WorkspaceSelectionProvider>
           <Capture />
-        </FollowedProjectsProvider>
+        </WorkspaceSelectionProvider>
       </QueryClientProvider>,
     );
     await waitFor(() => expect(screen.getByText("complete:2:2:0")).toBeOnTheScreen());
@@ -899,9 +831,9 @@ test("cached attention prevents retirement of an external historical location", 
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <FollowedProjectsProvider>
+      <WorkspaceSelectionProvider>
         <Capture />
-      </FollowedProjectsProvider>
+      </WorkspaceSelectionProvider>
     </QueryClientProvider>,
   );
   try {
@@ -949,15 +881,15 @@ test("a selected session location does not keep a removed external worktree unav
   });
   let selectLocation: ((location: LocationRef) => void) | undefined;
   function SelectRetired() {
-    selectLocation = useFollowedProjects().setLocation;
+    selectLocation = useWorkspaceSelection().setLocation;
     return null;
   }
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <FollowedProjectsProvider>
+      <WorkspaceSelectionProvider>
         <SelectRetired />
         <Capture />
-      </FollowedProjectsProvider>
+      </WorkspaceSelectionProvider>
     </QueryClientProvider>,
   );
   try {
@@ -983,9 +915,9 @@ test("an unavailable directory probe does not silently retire a valid session lo
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <FollowedProjectsProvider>
+      <WorkspaceSelectionProvider>
         <Capture />
-      </FollowedProjectsProvider>
+      </WorkspaceSelectionProvider>
     </QueryClientProvider>,
   );
   await waitFor(() => expect(screen.getByText("complete:2:2:0")).toBeOnTheScreen());
@@ -1027,9 +959,9 @@ test("lists archived roots under Archived and moves a row when it is archived", 
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <FollowedProjectsProvider>
+      <WorkspaceSelectionProvider>
         <ArchiveCapture />
-      </FollowedProjectsProvider>
+      </WorkspaceSelectionProvider>
     </QueryClientProvider>,
   );
 
@@ -1078,9 +1010,9 @@ test("Recent lists only runs that finished since the inbox started", async () =>
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <FollowedProjectsProvider>
+      <WorkspaceSelectionProvider>
         <ArchiveCapture />
-      </FollowedProjectsProvider>
+      </WorkspaceSelectionProvider>
     </QueryClientProvider>,
   );
 
@@ -1096,7 +1028,7 @@ test("Recent lists only runs that finished since the inbox started", async () =>
 });
 
 function ArchiveCapture() {
-  const state = useFollowedProjects();
+  const state = useWorkspaceSelection();
   return (
     <>
       <Text>working:{state.workingExpanded ? "expanded" : "collapsed"}</Text>
@@ -1118,11 +1050,11 @@ function ArchiveCapture() {
 }
 
 function activeListCalls() {
-  return mockListProjectSessions.mock.calls.filter((call) => !call[2].archived).length;
+  return mockListServerSessions.mock.calls.filter((call) => !call[1].archived).length;
 }
 
 function Capture() {
-  const state = useFollowedProjects();
+  const state = useWorkspaceSelection();
   return (
     <>
       <Text>
@@ -1130,8 +1062,7 @@ function Capture() {
         {state.inbox.working.length}
       </Text>
       <Text>freshness:{state.attentionCoverage.freshness}</Text>
-      <Text>followed:{state.followedProjectIds.join(",")}</Text>
-      <Text>preferences:{state.preferencesError ? "error" : "ok"}</Text>
+      <Text>recent-projects:{state.recentProjectIds.join(",")}</Text>
       {state.inbox.recent.map((row) => (
         <Text key={row.session.id}>recent:{row.session.id}</Text>
       ))}
@@ -1170,13 +1101,6 @@ function Capture() {
           <Text>Allow once</Text>
         </Pressable>
       ) : null}
-      <Pressable
-        accessibilityLabel="Follow only Beta"
-        accessibilityRole="button"
-        onPress={() => void state.setFollowedProjectIds(["project-b"])}
-      >
-        <Text>Follow only Beta</Text>
-      </Pressable>
       <Pressable
         accessibilityLabel="Select Alpha location"
         accessibilityRole="button"

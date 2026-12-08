@@ -1,4 +1,4 @@
-import type { AttentionCoverage } from "../state/followed-projects-context";
+import type { AttentionCoverage } from "../state/workspace-selection-context";
 
 // Screen readers should hear plain words, never the internal freshness states.
 export function freshnessDescription(freshness: AttentionCoverage["freshness"]) {

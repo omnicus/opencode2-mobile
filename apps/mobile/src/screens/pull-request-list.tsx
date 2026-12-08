@@ -27,8 +27,8 @@ import { Button } from "../components/button";
 import { ModalSheet } from "../components/modal-sheet";
 import { ProjectAvatar } from "../components/project-avatar";
 import { useConnectionRuntime } from "../state/connection-runtime-context";
-import { labelProject } from "../state/followed-project-inbox";
 import { openCodeQueryKeys } from "../state/open-code-query-keys";
+import { labelProject } from "../state/session-inbox";
 import { usePullRequestFilter } from "../state/use-pull-request-filter";
 import { useWorkspaceSelection } from "../state/workspace-selection-context";
 import {
@@ -164,13 +164,10 @@ export function pullRequestListItems(
   });
 }
 
-export function PullRequestList({
-  active,
-  onChooseProjects,
-}: {
-  active: boolean;
-  onChooseProjects: () => void;
-}) {
+// Each project runs a fixed gh command on the server, so the tab checks at most this many.
+export const maxPullRequestProjects = 10;
+
+export function PullRequestList({ active }: { active: boolean }) {
   const runtime = useConnectionRuntime();
   const selection = useWorkspaceSelection();
   const { fontScale } = useWindowDimensions();
@@ -183,13 +180,16 @@ export function PullRequestList({
   const connectionId = runtime.connectionId;
   const filters = usePullRequestFilter(connectionId, runtime.connectionUpdatedAtMs);
   const projectsById = new Map(selection.projects.map((project) => [project.id, project]));
-  const followed = selection.followedProjectIds.flatMap((id) => {
-    const project = projectsById.get(id);
-    return project ? [project] : [];
-  });
-  // A saved project that is no longer followed reads as All projects until it is changed.
-  const filteredProject = followed.find((project) => project.id === filters.filter.projectID);
-  const visibleProjects = filteredProject ? [filteredProject] : followed;
+  // Projects that own a session in the inbox, most recent first.
+  const inboxProjects = selection.recentProjectIds
+    .flatMap((id) => {
+      const project = projectsById.get(id);
+      return project ? [project] : [];
+    })
+    .slice(0, maxPullRequestProjects);
+  // A saved project with no session in the inbox reads as All projects until it is changed.
+  const filteredProject = inboxProjects.find((project) => project.id === filters.filter.projectID);
+  const visibleProjects = filteredProject ? [filteredProject] : inboxProjects;
   const status = filters.filter.status;
   // Each check runs a command on the server, so nothing starts until the tab is open and the
   // saved filter has loaded, and projects outside the filter are never checked.
@@ -220,24 +220,26 @@ export function PullRequestList({
     }
   }
 
-  if (selection.preferencesLoading || (selection.projectsLoading && followed.length === 0)) {
+  if (
+    inboxProjects.length === 0 &&
+    (selection.projectsLoading || (selection.sessionsLoading && !selection.sessionsError))
+  ) {
     return (
       <View style={styles.empty}>
-        <ActivityIndicator accessibilityLabel="Loading followed projects" color={palette.signal} />
+        <ActivityIndicator accessibilityLabel="Loading projects" color={palette.signal} />
       </View>
     );
   }
-  if (followed.length === 0) {
+  if (inboxProjects.length === 0) {
     return (
       <View style={styles.empty}>
         <Feather accessible={false} color={palette.dim} name="git-pull-request" size={36} />
         <Text accessibilityRole="header" dynamicTypeRamp={typeRamp.headline} style={styles.title}>
-          No projects followed yet
+          No recent projects
         </Text>
         <Text dynamicTypeRamp={typeRamp.subheadline} style={styles.copy}>
-          Open pull requests for the projects you follow show up here.
+          Open pull requests show up here for projects with sessions in your inbox.
         </Text>
-        <Button align="center" label="Choose projects" onPress={onChooseProjects} />
       </View>
     );
   }
@@ -354,7 +356,7 @@ export function PullRequestList({
           }}
           selected={!filteredProject}
         />
-        {followed.map((project) => (
+        {inboxProjects.map((project) => (
           <FilterOption
             key={project.id}
             label={labelProject(project, project.id)}

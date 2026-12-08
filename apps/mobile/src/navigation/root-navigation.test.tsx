@@ -29,10 +29,6 @@ jest.mock("../screens/app-shell", () => {
     SettingsScreen: () => <Text>Settings screen</Text>,
   };
 });
-jest.mock("../screens/followed-projects-screen", () => {
-  const { Text } = jest.requireActual<typeof import("react-native")>("react-native");
-  return { FollowedProjectsScreen: () => <Text>Followed projects screen</Text> };
-});
 jest.mock("../screens/diff-screen", () => {
   const { Text } = jest.requireActual<typeof import("react-native")>("react-native");
   return { DiffScreen: () => <Text>Diff screen</Text> };
@@ -232,11 +228,6 @@ test("pushes session detail and presents workspace management routes over it", a
   fireEvent.press(screen.getByRole("button", { name: "Done" }));
   expect(await screen.findByText("Session screen")).toBeOnTheScreen();
 
-  act(() => navigation.navigate("FollowedProjects"));
-  expect(await screen.findByText("Followed projects screen")).toBeOnTheScreen();
-  act(() => navigation.goBack());
-  expect(await screen.findByText("Session screen")).toBeOnTheScreen();
-
   act(() => navigation.navigate("Settings"));
   expect(await screen.findByText("Settings screen")).toBeOnTheScreen();
   act(() => navigation.goBack());
@@ -295,7 +286,6 @@ test("keeps the title and Done on management modals on tablets", async () => {
   for (const [route, body, title] of [
     ["Settings", "Settings screen", "Settings"],
     ["Pending", "Pending screen", "Needs you"],
-    ["FollowedProjects", "Followed projects screen", "Followed projects"],
   ] as const) {
     act(() => navigation.navigate(route));
     expect(await screen.findByText(body)).toBeOnTheScreen();

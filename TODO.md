@@ -370,6 +370,23 @@ Exit criteria: no supported interaction in a followed project can remain
 invisibly blocked after its known locations reconcile, and the app clearly marks
 incomplete attention coverage.
 
+Superseded by the server-wide inbox below: the device no longer follows
+projects.
+
+- [x] List root sessions from every project on the server in one
+      `GET /api/session` with no project filter, and the newest 50 archived
+      roots server-wide, as the OpenCode desktop Inbox does.
+- [x] Check permissions and forms only where listed or running sessions live,
+      where events reported a request, and at the selected location, never at
+      every server project root or worktree.
+- [x] Offer recent inbox projects in New session and the PRs tab, with at most
+      five picker rows and ten `gh` checks.
+- [x] Remove the Followed projects screen and drop its tables at schema
+      version 19, with upgrade and rollback tests.
+- [x] Verify on a device against a server with several projects that a session
+      created on desktop in a project never opened on the phone shows in the
+      inbox, and that its approval shows in Needs attention.
+
 ## 9.1 Foundation verification gate
 
 - [x] Install signed builds on physical iOS and Android devices.

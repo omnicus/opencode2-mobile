@@ -35,9 +35,9 @@ contracts or create a second provider abstraction.
 - Treat OpenCode as the durable source of truth. Local persistence is a cache
   and holds device-owned data such as connection profiles, drafts, and UI
   preferences.
-- Let users follow a device-owned subset of the projects known to each
-  connection. Following a project filters the mobile workspace; it does not
-  create, modify, or delete the server project.
+- Show the work of every project known to each connection, as the OpenCode
+  desktop Inbox does. The device keeps no project list of its own, and it never
+  creates, modifies, or deletes a server project.
 - Prefer native controls and interaction patterns over a web page in a native
   wrapper.
 - Preserve useful state through poor connectivity and reconcile whenever the
@@ -54,7 +54,7 @@ The first usable build includes:
 
 - Saved server connections and secure credential storage.
 - Server health, compatibility, and connection diagnostics.
-- Followed-project selection and location choice for new work.
+- Project and location choice for new work.
 - Combined cross-project session list, search, create, open, rename, and delete.
 - Paginated session transcripts and live updates.
 - Text prompts, agent/model selection, queue/steer behavior, and interrupt.
@@ -352,8 +352,8 @@ Rules:
   apply buffered events idempotently, then narrowly refetch uncertain roots.
 - Reconciliation includes health, visible project and session lists, active
   sessions, visible session metadata and messages, inbox work, permissions, and
-  forms for the locations represented by followed projects and the current
-  session.
+  forms for the locations of listed sessions, running sessions, reported
+  requests, and the current session.
 - On foreground, probe health and reconcile before declaring the view current.
 - On background, cancel or suspend streams cleanly. Never promise continuous
   execution or notifications while the OS suspends the app.
@@ -364,25 +364,19 @@ Rules:
   by ID before offering a retry. Do not assume that resubmission is idempotent
   until the tested contract proves it.
 
-### 9.1 Followed projects and the session inbox
+### 9.1 The session inbox
 
-OpenCode remains authoritative for project and session data. The mobile app
-stores only the set and order of project IDs that the user follows on each
-connection. Current project names, canonical directories, sandboxes, and other
-server fields come from the generated V2 project contract rather than a local
-copy. If a followed project disappears from the server project list, show it as
-unavailable and let the user unfollow it.
+OpenCode remains authoritative for project and session data. The inbox lists
+root sessions from every project on the selected server, as the OpenCode desktop
+Inbox does, and the device stores no project list of its own. Project names,
+canonical directories, sandboxes, and other server fields come from the
+generated V2 project contract rather than a local copy. Schema version 19 drops
+the followed-project tables that earlier builds kept.
 
-The current V2 API lists known projects but does not provide a project-create or
-project-pin operation. "Follow project" therefore means adding a known server
-project to this device's workspace. It must not imply that the app cloned a
-repository, registered a directory, or changed the remote host. Do not rely on
-location resolution having an undocumented project-registration side effect.
-
-The primary phone destination is one session inbox across followed projects,
-not a project-first hierarchy. Project filters narrow this inbox without
-changing navigation ownership. Creating a session still requires one explicit
-project location or worktree.
+The primary phone destination is one session inbox across the server's
+projects, not a project-first hierarchy. Creating a session still requires one
+explicit project location or worktree. Do not rely on location resolution having
+an undocumented project-registration side effect.
 
 The screen header shows the selected connection's name after a status dot in
 the connection status color. Long names truncate. Tapping the name opens
@@ -427,9 +421,11 @@ first prompt. The device stores that start
 per connection the first time it shows the inbox, so the inbox starts empty and
 fills as sessions are created or finish, as on desktop. Desktop keeps its own start, so the two
 lists differ only by sessions that finished between the two starts, and archiving
-one on either side clears it from both. The session list pages back per
-followed project until it passes the inbox start, up to four pages. The archived
-list loads the newest 50 archived roots per followed project.
+one on either side clears it from both. The session list is one server-wide
+`GET /api/session` with `parentID=null` and `archived=false`, and no project or
+directory filter. It pages back until it passes the inbox start, up to four
+pages of 30. The archived list loads the newest 50 archived roots on the server,
+as desktop does.
 
 Archive and read state live on the server and are shared with every client.
 Swiping a row, its accessibility action, and the long-press sheet archive or
@@ -487,16 +483,14 @@ of the project name in white. If no color is set, `icon.override`, then
 `icon.url`, may replace the letter, but only as an inline PNG, JPEG, GIF, or
 WebP data URI within a size limit. The app never fetches an icon over the
 network. Avatars are hidden from screen readers because the row already names
-the project. Followed projects shows the avatar beside each project title; New
-session lists projects with a folder glyph, like a chat's project picker. A
+the project. New session lists projects with a folder glyph, like a chat's
+project picker. A
 `project.updated` event replaces the cached project, or refetches the project
 list when the project is not cached, so a color change on another client appears
 without a manual refresh.
 
-Server-backed search and cursor pagination operate per followed project, and the
-client merges the results by stable session ID. A global first page followed by
-local filtering is insufficient because unrelated projects could consume the
-page.
+Server-backed search and cursor pagination run on the same server-wide list. The
+client merges pages by stable session ID.
 
 Root sessions are the only rows. Child sessions do not get rows of their own.
 When the relationship is known, a child-owned interaction gives the parent row
@@ -505,13 +499,17 @@ row opens the owning child. Child activity without a pending interaction only
 marks the parent as working.
 
 The current contract does not provide connection-wide permission or form
-snapshots. Their authoritative list operations are location-scoped. For followed
-projects, derive reconciliation locations from project canonical directories,
-sandboxes, project-filtered session results, active-session details, and event
-locations. On startup, reconnect, and foreground, reconcile known followed
-locations before presenting their attention state as current.
+snapshots. Their authoritative list operations are location-scoped. Derive
+reconciliation locations from the listed sessions, active-session details,
+locations that events reported a request at, and the selected location. Do not
+check every project root and worktree on the server: each check initializes its
+location there. On startup, reconnect, and foreground, reconcile the known
+locations before presenting their attention state as current. A session that
+blocks while it is outside the listed pages, and whose event was missed while
+disconnected, shows once it lists again or an event reports it. OpenCode desktop
+has the same limit.
 
-Attention coverage must remain explicit when some followed locations have not
+Attention coverage must remain explicit when some known locations have not
 reconciled. Do not label a count as server-wide, and do not include global queue,
 background-work, or unread counts without an authoritative V2 summary. Before
 implementing the aggregate, verify against the pinned beta whether a permission
@@ -535,23 +533,23 @@ contracts and must not be copied into the adapter.
 2. App explains local-network addressing when the URL is localhost.
 3. User chooses the supported authentication method.
 4. App checks health and compatibility.
-5. App stores the secret in SecureStore and opens followed-project selection.
-6. User chooses known projects to include in the mobile session inbox. The
-   server's current project may be selected initially.
+5. App stores the secret in SecureStore and opens the session inbox for every
+   project on the server.
 
 ### 10.2 Start work
 
 1. User starts a new session from the combined inbox. It opens like an empty
-   session: followed projects sit above the composer with none selected, and
-   All projects searches the rest. Choosing a project folds the list to it;
+   session: up to five projects with the most recent inbox sessions sit above
+   the composer with none selected, or the server's default project when none
+   has a session yet, and All projects searches the rest. Choosing a project folds the list to it;
    tapping that project unfolds the list. A project with several locations
    lists its directories and worktrees under it, with the one last worked in
    selected, and folds once one is chosen or the composer takes focus.
 2. User selects an optional agent and model in the composer and writes the
    first message. Until it is sent, that message is an encrypted device draft
    for the new session.
-3. Sending creates the session with the chosen agent and model, follows an
-   unfollowed project first, moves the message to the new session's encrypted
+3. Sending creates the session with the chosen agent and model, moves the
+   message to the new session's encrypted
    draft, and opens the session, which sends it through normal prompt
    admission. A failed send leaves the message in that session's composer.
 4. The new session appears from the authoritative create response.
@@ -581,10 +579,10 @@ state rather than local transcript storage.
 
 ### 10.4 Resolve blocked work
 
-- Pending interactions for reconciled locations in followed projects are
-  visible at the top of the session inbox and inside their owning session.
-- The header exposes a followed-project attention count and indicates when
-  location coverage is still reconciling or incomplete.
+- Pending interactions for reconciled locations are visible at the top of the
+  session inbox and inside their owning session.
+- The header exposes an attention count for the known locations and indicates
+  when location coverage is still reconciling or incomplete.
 - Permission requests show the action, resources, optional saved patterns, and
   a clearly labeled client-authored explanation for known built-in actions.
 - Before `always`, show that saved patterns may be broader than the displayed
@@ -605,8 +603,6 @@ state rather than local transcript storage.
 ## 11. Screens and native interaction
 
 - Onboarding and connection profiles.
-- Followed-project management using projects known to the selected OpenCode
-  connection.
 - Project, location, directory, and worktree selection for new sessions.
 - Cross-project session inbox in the OpenCode desktop Inbox layout: Needs
   attention, Recent, and Archived in one scrolling list with Working docked
@@ -619,16 +615,15 @@ state rather than local transcript storage.
 
 On phones, Sessions and Session are native stack destinations. Session uses the
 platform back button and gesture to return to the inbox. A cold-start or deep
-link without back history installs an explicit Sessions fallback. Settings,
-connections, and followed-project management open from the Sessions header as
-overlays that do not replace the active workspace. A hamburger icon is reserved
+link without back history installs an explicit Sessions fallback. Settings and
+connections open from the Sessions header as overlays that do not replace the active workspace. A hamburger icon is reserved
 for a real drawer; otherwise use the platform-appropriate menu or settings
 control. Keep a visible attention-count action available from session detail.
 
 The phone Sessions screen has a floating bottom menu: a pill with three tabs,
 Chat, PRs, and Approvals, and a round New session button apart on the right.
-Chat is the session list. PRs lists open GitHub pull requests for followed
-projects. Approvals shows the same permission and form requests as Needs
+Chat is the session list. PRs lists open GitHub pull requests for projects with
+sessions in the inbox. Approvals shows the same permission and form requests as Needs
 attention.
 The Approvals tab shows the request count only when requests need the user.
 Like the Settings gear's dot and the session back marker, it stays hidden while
@@ -643,8 +638,9 @@ show the menu.
 
 OpenCode V2 has no pull request API. The PRs tab runs one fixed command,
 `gh pr list --state open --limit 30 --json ...`, through `POST /api/shell` at
-each followed project's canonical directory, using the server's GitHub CLI
-login. Nothing from the device is interpolated into the command. The app polls
+the canonical directory of each project that owns an unarchived session in the
+inbox lists, most recent first and at most 10, using the server's GitHub CLI
+login. With no such project, the tab says so and runs nothing. Nothing from the device is interpolated into the command. The app polls
 until the command exits, stops after 30 seconds, and always removes the shell
 record. Checks start only while the PRs tab is open, are not retried
 automatically, and stay in the in-memory query cache. They are never persisted.
@@ -655,14 +651,14 @@ explanation instead of failing the whole tab.
 
 Two filter chips sit above the PR list. Status offers All statuses, Ready,
 Draft, Review required, Approved, and Changes requested; Review required leaves
-out drafts. Project offers All projects or one followed project. The status
+out drafts. Project offers All projects or one of the tab's projects. The status
 filter runs on the loaded list. The project filter also limits which projects
 are checked, so no `gh` command runs for the others, and checks wait until the
 saved filter has loaded. A project whose pull requests all fall outside the
 status shows "No open pull requests match this status." with Show all statuses.
 Filters persist per connection in the `pull_request_filters` table: the status
 keyword and a server project ID only, deleted with the connection profile. A
-saved project that is no longer followed reads as All projects. A filter change
+saved project with no session in the inbox reads as All projects. A filter change
 applies at once and reverts with an inline error if the save fails.
 
 On larger layouts, the same model becomes a persistent session sidebar and a

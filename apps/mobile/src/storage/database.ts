@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 
 export const mobileDatabaseName = "opencode-mobile.db";
-export const mobileDatabaseSchemaVersion = 18;
+export const mobileDatabaseSchemaVersion = 19;
 
 const maxDraftCiphertextBytes = 256 * 1024 + 16;
 
@@ -337,5 +337,18 @@ const migrations: readonly Migration[] = [
       `,
     transactional: true,
     version: 18,
+  },
+  {
+    // The inbox lists every project on the server, as OpenCode desktop does, so the device no
+    // longer keeps a followed-project list.
+    sql: `
+        BEGIN IMMEDIATE;
+        DROP TABLE IF EXISTS followed_projects;
+        DROP TABLE IF EXISTS followed_project_preferences;
+        PRAGMA user_version = 19;
+        COMMIT;
+      `,
+    transactional: true,
+    version: 19,
   },
 ];

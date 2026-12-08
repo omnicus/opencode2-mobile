@@ -13,12 +13,7 @@ import type {
   CollapsibleInboxSection,
   SessionInboxPreferences,
 } from "../storage/session-inbox-repository";
-import {
-  type FollowedSessionPageParam,
-  locationKey,
-  type SessionAncestryResult,
-  uniqueLocations,
-} from "./followed-project-inbox";
+import { locationKey, type SessionAncestryResult, uniqueLocations } from "./session-inbox";
 
 export type AttentionLocationFailure = {
   location: LocationRef;
@@ -71,7 +66,7 @@ export function requireClient(client: OpenCodeClient | undefined) {
 // A reconciliation revision restarts revision-keyed queries under a new key.
 // Keep showing the previous snapshot while the new one loads so the inbox does
 // not blank out, but only when the leading key parts (connection and scope)
-// match. Data never crosses connections or followed-project sets.
+// match. Data never crosses connections or list filters.
 export function sameRevisionScope(
   previousKey: QueryKey | undefined,
   key: QueryKey,
@@ -81,29 +76,6 @@ export function sameRevisionScope(
     previousKey &&
       hashKey(previousKey.slice(0, scopeLength)) === hashKey(key.slice(0, scopeLength)),
   );
-}
-
-export function followedProjectAvailability(
-  projects: ProjectListOutput,
-  followedProjectIds: readonly string[],
-) {
-  const projectByID = new Map(projects.map((project) => [project.id, project]));
-  return {
-    availableFollowedProjectIDs: followedProjectIds.filter((projectID) =>
-      projectByID.has(projectID),
-    ),
-    projectByID,
-    unavailableProjectIds: followedProjectIds.filter((projectID) => !projectByID.has(projectID)),
-  };
-}
-
-export function followedProjectScopeKey(
-  connectionKey: string | undefined,
-  projectIDs: readonly string[],
-) {
-  return connectionKey
-    ? `${connectionKey}\u0000${[...projectIDs].sort().join("\u0000")}`
-    : undefined;
 }
 
 export function inboxPreferencesFor(
@@ -126,23 +98,10 @@ export function withSectionExpanded(
 }
 
 // The active list starts at the inbox start: the key records it, and paging stops past it.
-export function followedInboxWindow(sinceMs: number | undefined) {
+export function inboxSessionWindow(sinceMs: number | undefined) {
   return sinceMs === undefined
     ? { fetchFilter: {}, keyFilter: {} }
     : { fetchFilter: { until: sinceMs }, keyFilter: { since: sinceMs } };
-}
-
-export function initialFollowedSessionPageParam(projectIDs: readonly string[]) {
-  return Object.fromEntries(
-    projectIDs.map((projectID) => [projectID, undefined]),
-  ) as FollowedSessionPageParam;
-}
-
-export function initialFollowedProjectID(
-  projects: ProjectListOutput,
-  defaultProjectID: string | undefined,
-) {
-  return projects.find((project) => project.id === defaultProjectID)?.id ?? projects[0]?.id;
 }
 
 export function nextLocationSelection(
@@ -185,19 +144,16 @@ export function activeLocationStatus(
 // The selected location is not protected. It outlives the session screen that set
 // it, so opening an archived session in a removed worktree would otherwise keep
 // that directory unavailable until the app restarts. Retirement still requires a
-// successful listing that proves the directory is absent.
+// successful listing that proves the directory is absent. A project's own directory is never
+// retired.
 export function protectedLocationKeys(input: {
   activeAncestrySessions: Record<string, SessionInfo>;
   attentionLocations: readonly LocationRef[];
-  projectByID: ReadonlyMap<string, Project>;
-  projectIDs: readonly string[];
+  projects: ProjectListOutput;
 }) {
   return new Set(
     [
-      ...input.projectIDs.flatMap((projectID) => {
-        const project = input.projectByID.get(projectID);
-        return project ? [{ directory: project.canonical }] : [];
-      }),
+      ...input.projects.map((project) => ({ directory: project.canonical })),
       ...input.attentionLocations,
       ...Object.values(input.activeAncestrySessions).map((session) => session.location),
     ].map(locationKey),
@@ -238,40 +194,25 @@ export function historicalCandidates(
   });
 }
 
-export function discoverFollowedLocations(input: {
+// Pending permissions and forms are listed per exact location, and the server has no list
+// across them. Check where inbox sessions live, where sessions run, where events reported a
+// request, and the selected location. Do not check every project and worktree on the server:
+// each check initializes its location there.
+export function discoverInboxLocations(input: {
   activeAncestrySessions: Record<string, SessionInfo>;
   attentionLocations: readonly LocationRef[];
   eventLocations: EventLocations | undefined;
-  projectByID: ReadonlyMap<string, Project>;
-  projectIDs: readonly string[];
   rootSessions: readonly SessionInfo[];
   selectedLocation: LocationGetOutput | undefined;
 }) {
-  const projectLocations = input.projectIDs.flatMap((projectID) => {
-    const project = input.projectByID.get(projectID);
-    return project
-      ? [project.canonical, ...project.sandboxes].map((directory) => ({ directory }))
-      : [];
-  });
   return uniqueLocations([
     ...input.attentionLocations,
-    ...projectLocations,
     ...input.rootSessions.map((session) => session.location),
-    ...Object.values(input.activeAncestrySessions)
-      .filter((session) => input.projectIDs.includes(session.projectID))
-      .map((session) => session.location),
-    ...(input.eventLocations?.locations ?? [])
-      .filter((resolved) => input.projectIDs.includes(resolved.project.id))
-      .map((resolved) => ({
-        directory: resolved.directory,
-      })),
-    ...(input.selectedLocation && input.projectIDs.includes(input.selectedLocation.project.id)
-      ? [
-          {
-            directory: input.selectedLocation.directory,
-          },
-        ]
-      : []),
+    ...Object.values(input.activeAncestrySessions).map((session) => session.location),
+    ...(input.eventLocations?.locations ?? []).map((resolved) => ({
+      directory: resolved.directory,
+    })),
+    ...(input.selectedLocation ? [{ directory: input.selectedLocation.directory }] : []),
   ]);
 }
 
@@ -358,24 +299,11 @@ export function sortedInteractions(index: InteractionIndex) {
 
 export function supplementalInteractionLocations(
   ancestrySessions: Record<string, SessionInfo>,
-  projectIDs: readonly string[],
   knownLocations: readonly LocationRef[],
 ) {
   const knownLocationKeys = new Set(knownLocations.map(locationKey));
-  return uniqueLocations(
-    Object.values(ancestrySessions)
-      .filter((session) => projectIDs.includes(session.projectID))
-      .map((session) => session.location),
-  ).filter((candidate) => !knownLocationKeys.has(locationKey(candidate)));
-}
-
-export function followedActiveSessionIDs(
-  activeSessionIDs: readonly string[],
-  ancestrySessions: Record<string, SessionInfo>,
-  projectIDs: readonly string[],
-) {
-  return activeSessionIDs.filter((sessionID) =>
-    projectIDs.includes(ancestrySessions[sessionID]?.projectID ?? ""),
+  return uniqueLocations(Object.values(ancestrySessions).map((session) => session.location)).filter(
+    (candidate) => !knownLocationKeys.has(locationKey(candidate)),
   );
 }
 
@@ -505,12 +433,10 @@ export function isAttentionReconciling(input: {
   directoryQueries: readonly QueryActivity[];
   eventLocationCount: number;
   eventLocationsQuery: { isPending: boolean };
-  followedProjectCount: number;
   interactionAncestry: { isPending: boolean; isPlaceholderData: boolean };
   interactionQueries: readonly QueryActivity[];
   interactionSessionCount: number;
   location: LocationRef | undefined;
-  preferenceReady: boolean;
   projects: { isPending: boolean };
   selectedLocationQuery: { isPending: boolean };
   sessions: { isPending: boolean; isPlaceholderData: boolean };
@@ -519,11 +445,10 @@ export function isAttentionReconciling(input: {
   const interactionFetching = input.interactionQueries.some((query) => query.isFetching);
   return (
     input.directoryQueries.some((query) => query.isPending || query.isFetching) ||
-    !input.preferenceReady ||
     input.projects.isPending ||
     input.defaultLocation.isPending ||
-    (input.followedProjectCount > 0 &&
-      (input.sessions.isPending || input.sessions.isPlaceholderData)) ||
+    input.sessions.isPending ||
+    input.sessions.isPlaceholderData ||
     input.activeLocationsPending ||
     (input.eventLocationCount > 0 && input.eventLocationsQuery.isPending) ||
     (Boolean(input.location) && input.selectedLocationQuery.isPending) ||
@@ -540,32 +465,23 @@ export function attentionCoverageReasons(input: {
   failedLocationCount: number;
   interactionAncestryFailureCount: number;
   location: LocationRef | undefined;
-  preferenceLoadFailed: boolean | undefined;
-  projectIDs: readonly string[];
-  selectedLocationQuery: { data: LocationGetOutput | undefined; isError: boolean };
+  selectedLocationQuery: { isError: boolean };
   // A removed directory cannot resolve, so its lookup failure is expected.
   selectedLocationRetired: boolean;
-  sessionProjectFailureCount: number;
-  unavailableProjectCount: number;
+  sessionPageFailed: boolean;
   unmatchedSessionCount: number;
 }) {
   const selectedLocationFailed = Boolean(
-    input.location &&
-      !input.selectedLocationRetired &&
-      input.selectedLocationQuery.isError &&
-      (!input.selectedLocationQuery.data ||
-        input.projectIDs.includes(input.selectedLocationQuery.data.project.id)),
+    input.location && !input.selectedLocationRetired && input.selectedLocationQuery.isError,
   );
   const checks: Array<[boolean, string]> = [
-    [input.unavailableProjectCount > 0, "followed-project-unavailable"],
-    [input.sessionProjectFailureCount > 0, "project-session-page-failed"],
+    [input.sessionPageFailed, "session-page-failed"],
     [input.activeAncestryFailureCount > 0, "active-session-metadata-failed"],
     [(input.eventLocations?.failures ?? 0) > 0, "event-location-failed"],
     [selectedLocationFailed, "selected-location-failed"],
     [input.failedLocationCount > 0, "location-interaction-failed"],
     [input.interactionAncestryFailureCount > 0, "interaction-session-metadata-failed"],
     [input.unmatchedSessionCount > 0, "session-parent-unresolved"],
-    [Boolean(input.preferenceLoadFailed), "followed-project-preference-failed"],
   ];
   return checks.flatMap(([failed, reason]) => (failed ? [reason] : []));
 }

@@ -1,6 +1,6 @@
 import type { NotificationDeliveryState } from "@opencode2-mobile/notification-protocol";
 import type { NotificationPairing } from "../notifications/notification-pairing-repository";
-import type { AttentionCoverage } from "../state/followed-projects-model";
+import type { AttentionCoverage } from "../state/session-inbox-model";
 
 type LocationFailure = AttentionCoverage["failedLocations"][number];
 export type ShellDetail = "branch" | "server";

@@ -26,26 +26,24 @@ import {
 } from "@tanstack/react-query";
 import { useCallback } from "react";
 
+import { openCodeQueryKeys } from "./open-code-query-keys";
 import {
-  type FollowedSessionPage,
-  type FollowedSessionPageParam,
-  failedFollowedSessionProjects,
-  fetchFollowedSessionPage,
-  flattenFollowedSessionPages,
+  fetchInboxSessionPage,
+  flattenInboxSessionPages,
+  type InboxSessionCursor,
+  type InboxSessionPage,
   loadSessionAncestries,
-  nextFollowedSessionPageParam,
+  nextInboxSessionCursor,
   type SessionAncestryResult,
-  setFollowedSessionArchived,
-} from "./followed-project-inbox";
+  setPageSessionArchived,
+} from "./session-inbox";
 import {
   activeLocationStatus,
-  followedInboxWindow,
   type HistoricalCandidate,
-  initialFollowedSessionPageParam,
+  inboxSessionWindow,
   requireClient,
   sameRevisionScope,
-} from "./followed-projects-model";
-import { openCodeQueryKeys } from "./open-code-query-keys";
+} from "./session-inbox-model";
 
 const sessionPageSize = 30;
 // The OpenCode desktop inbox also loads the newest 50 archived root sessions.
@@ -53,7 +51,7 @@ const archivedPageSize = 50;
 // ["opencode", connectionID, "session-ancestries", purpose]
 const ancestryScopeLength = 4;
 
-export type FollowedQueryScope = {
+export type InboxQueryScope = {
   client: OpenCodeClient | undefined;
   connectionReady: boolean;
   queryConnectionID: string;
@@ -62,7 +60,7 @@ export type FollowedQueryScope = {
 
 type Refetchable = { refetch: () => Promise<unknown> };
 
-export function useFollowedProjectCatalog(scope: FollowedQueryScope) {
+export function useProjectCatalog(scope: InboxQueryScope) {
   const projectsQuery = useQuery({
     enabled: scope.connectionReady,
     queryFn: ({ signal }) => listOpenCodeProjects(requireClient(scope.client), { signal }),
@@ -81,32 +79,29 @@ export function useFollowedProjectCatalog(scope: FollowedQueryScope) {
   };
 }
 
-function useFollowedSessionsQuery(
-  scope: FollowedQueryScope,
+function useRootSessionsQuery(
+  scope: InboxQueryScope,
   input: {
     enabled: boolean;
-    fetchFilter: { search?: string; until?: number };
-    initialPageParam: FollowedSessionPageParam;
+    fetchFilter: { archived?: boolean; search?: string; until?: number };
     keyFilter: { search?: string; since?: number };
-    projectIDs: readonly string[];
   },
 ) {
-  const queryKey = openCodeQueryKeys.followedProjectSessions(
+  const queryKey = openCodeQueryKeys.inboxSessions(
     scope.queryConnectionID,
-    input.projectIDs,
     { limit: sessionPageSize, order: "desc", parentID: null, ...input.keyFilter },
     scope.revision,
   );
   return useInfiniteQuery({
     enabled: input.enabled,
-    getNextPageParam: nextFollowedSessionPageParam,
-    initialPageParam: input.initialPageParam,
+    getNextPageParam: nextInboxSessionCursor,
+    initialPageParam: undefined as InboxSessionCursor,
     placeholderData: (previous, previousQuery) =>
       sameRevisionScope(previousQuery?.queryKey, queryKey, queryKey.length - 1)
         ? previous
         : undefined,
     queryFn: ({ pageParam, signal }) =>
-      fetchFollowedSessionPage(requireClient(scope.client), input.projectIDs, pageParam, {
+      fetchInboxSessionPage(requireClient(scope.client), pageParam, {
         limit: sessionPageSize,
         ...input.fetchFilter,
         signal,
@@ -115,78 +110,57 @@ function useFollowedSessionsQuery(
   });
 }
 
-function useArchivedSessionsQuery(
-  scope: FollowedQueryScope,
-  input: {
-    enabled: boolean;
-    initialPageParam: FollowedSessionPageParam;
-    projectIDs: readonly string[];
-  },
-) {
-  const queryKey = openCodeQueryKeys.followedProjectSessions(
+function useArchivedSessionsQuery(scope: InboxQueryScope, enabled: boolean) {
+  const queryKey = openCodeQueryKeys.inboxSessions(
     scope.queryConnectionID,
-    input.projectIDs,
     { archived: true, limit: archivedPageSize, order: "desc", parentID: null },
     scope.revision,
   );
   return useQuery({
-    enabled: input.enabled,
-    placeholderData: (previous: FollowedSessionPage | undefined, previousQuery) =>
+    enabled,
+    placeholderData: (previous: InboxSessionPage | undefined, previousQuery) =>
       sameRevisionScope(previousQuery?.queryKey, queryKey, queryKey.length - 1)
         ? previous
         : undefined,
     queryFn: ({ signal }) =>
-      fetchFollowedSessionPage(
-        requireClient(scope.client),
-        input.projectIDs,
-        input.initialPageParam,
-        { archived: true, limit: archivedPageSize, signal },
-      ),
+      fetchInboxSessionPage(requireClient(scope.client), undefined, {
+        archived: true,
+        limit: archivedPageSize,
+        signal,
+      }),
     queryKey,
   });
 }
 
-export function useFollowedProjectSessions(
-  scope: FollowedQueryScope,
-  input: {
-    inboxSinceMs: number | undefined;
-    preferenceReady: boolean;
-    projectIDs: readonly string[];
-    search: string;
-  },
+// Root sessions across every project on the server, as the OpenCode desktop inbox lists them.
+export function useInboxSessions(
+  scope: InboxQueryScope,
+  input: { inboxSinceMs: number | undefined; search: string },
 ) {
-  const enabled = scope.connectionReady && input.preferenceReady && input.projectIDs.length > 0;
-  const initialPageParam = initialFollowedSessionPageParam(input.projectIDs);
-  const inboxWindow = followedInboxWindow(input.inboxSinceMs);
-  const sessionsQuery = useFollowedSessionsQuery(scope, {
+  const enabled = scope.connectionReady;
+  const inboxWindow = inboxSessionWindow(input.inboxSinceMs);
+  const sessionsQuery = useRootSessionsQuery(scope, {
     enabled: enabled && input.inboxSinceMs !== undefined,
-    fetchFilter: inboxWindow.fetchFilter,
-    initialPageParam,
+    // Archived roots come from their own list, as on OpenCode desktop.
+    fetchFilter: { archived: false, ...inboxWindow.fetchFilter },
     keyFilter: inboxWindow.keyFilter,
-    projectIDs: input.projectIDs,
   });
-  const archivedSessionsQuery = useArchivedSessionsQuery(scope, {
-    enabled,
-    initialPageParam,
-    projectIDs: input.projectIDs,
-  });
+  const archivedSessionsQuery = useArchivedSessionsQuery(scope, enabled);
   const normalizedSearch = input.search.trim();
-  const searchSessionsQuery = useFollowedSessionsQuery(scope, {
+  const searchSessionsQuery = useRootSessionsQuery(scope, {
     enabled: Boolean(enabled && normalizedSearch),
     fetchFilter: { search: normalizedSearch },
-    initialPageParam,
     keyFilter: { search: normalizedSearch },
-    projectIDs: input.projectIDs,
   });
   const visibleSessionsQuery = normalizedSearch ? searchSessionsQuery : sessionsQuery;
   return {
     archivedSessionsQuery,
     normalizedSearch,
-    rootSessions: flattenFollowedSessionPages(sessionsQuery.data?.pages),
+    rootSessions: flattenInboxSessionPages(sessionsQuery.data?.pages),
     searchSessionsQuery,
-    sessionProjectFailureCount: failedFollowedSessionProjects(sessionsQuery.data?.pages).length,
+    sessionPageFailed: sessionsQuery.isError,
     sessionsQuery,
-    visibleRootSessions: visibleFollowedRootSessions(normalizedSearch, {
+    visibleRootSessions: visibleRootSessions(normalizedSearch, {
       archived: archivedSessionsQuery.data,
       search: searchSessionsQuery.data?.pages,
       sessions: sessionsQuery.data?.pages,
@@ -196,38 +170,35 @@ export function useFollowedProjectSessions(
 }
 
 // Archived roots only add Archived rows. Location discovery keeps to the active list.
-export function visibleFollowedRootSessions(
+export function visibleRootSessions(
   search: string,
   pages: {
-    archived: FollowedSessionPage | undefined;
-    search: readonly FollowedSessionPage[] | undefined;
-    sessions: readonly FollowedSessionPage[] | undefined;
+    archived: InboxSessionPage | undefined;
+    search: readonly InboxSessionPage[] | undefined;
+    sessions: readonly InboxSessionPage[] | undefined;
   },
 ) {
-  if (search) return flattenFollowedSessionPages(pages.search);
-  return flattenFollowedSessionPages([
+  if (search) return flattenInboxSessionPages(pages.search);
+  return flattenInboxSessionPages([
     ...(pages.sessions ?? []),
     ...(pages.archived ? [pages.archived] : []),
   ]);
 }
 
-export function visibleSessionState(
-  query: ReturnType<typeof useFollowedSessionsQuery>,
-  followedProjectCount: number,
-) {
+export function visibleSessionState(query: ReturnType<typeof useRootSessionsQuery>) {
   return {
     // Placeholder pages belong to the previous revision. Paging from them
     // would cancel the first fetch for the current revision.
     fetchNextPage: () => (query.isPlaceholderData ? Promise.resolve() : query.fetchNextPage()),
     hasNextPage: Boolean(query.hasNextPage),
-    sessionsError: query.isError || failedFollowedSessionProjects(query.data?.pages).length > 0,
+    sessionsError: query.isError,
     sessionsFetchingNextPage: query.isFetchingNextPage,
-    sessionsLoading: followedProjectCount > 0 && query.isPending,
+    sessionsLoading: query.isPending,
   };
 }
 
 export function useSessionAncestriesQuery(
-  scope: FollowedQueryScope,
+  scope: InboxQueryScope,
   purpose: "active" | "interactions",
   sessionIDs: readonly string[],
 ) {
@@ -255,7 +226,7 @@ export function useSessionAncestriesQuery(
   };
 }
 
-export function useActiveSessionAncestries(scope: FollowedQueryScope) {
+export function useActiveSessionAncestries(scope: InboxQueryScope) {
   const activeSessionsQuery = useQuery({
     enabled: scope.connectionReady,
     queryFn: ({ signal }) => listActiveOpenCodeSessions(requireClient(scope.client), { signal }),
@@ -278,10 +249,9 @@ type EventLocationInput = {
 };
 
 export function useEventLocationsQuery(
-  scope: FollowedQueryScope,
+  scope: InboxQueryScope,
   input: EventLocationInput & {
     activeLocationsPending: boolean;
-    preferenceReady: boolean;
     projectsQuery: { isPending: boolean };
   },
 ) {
@@ -289,7 +259,6 @@ export function useEventLocationsQuery(
     enabled: Boolean(
       scope.connectionReady &&
         input.eventLocations.length &&
-        input.preferenceReady &&
         !input.projectsQuery.isPending &&
         !input.activeLocationsPending,
     ),
@@ -337,7 +306,7 @@ async function resolveEventLocations(
 }
 
 export function useSelectedLocationQuery(
-  scope: FollowedQueryScope,
+  scope: InboxQueryScope,
   location: LocationRef | undefined,
 ) {
   return useQuery({
@@ -354,7 +323,7 @@ export function useSelectedLocationQuery(
 }
 
 export function useHistoricalDirectoryQueries(
-  scope: FollowedQueryScope,
+  scope: InboxQueryScope,
   candidates: readonly HistoricalCandidate[],
 ) {
   return useQueries({
@@ -379,7 +348,7 @@ export function useHistoricalDirectoryQueries(
 
 // Each location gets a permission query followed by a form query.
 export function useLocationInteractionQueries(
-  scope: FollowedQueryScope,
+  scope: InboxQueryScope,
   locations: readonly LocationRef[],
   canCheck: (location: LocationRef) => boolean,
 ) {
@@ -479,26 +448,23 @@ export function useArchiveSession(
       await archiveOpenCodeSession(client, session.id, archived);
       // Move the row at once. The archive event and this refetch bring the server's copy.
       const archivedAt = archived ? Date.now() : undefined;
-      const followedSessions = (query: { queryKey: QueryKey }) =>
+      const inboxSessions = (query: { queryKey: QueryKey }) =>
         query.queryKey[0] === "opencode" &&
         query.queryKey[1] === connectionID &&
-        query.queryKey[2] === "followed-project-sessions";
+        query.queryKey[2] === "inbox-sessions";
       queryClient.setQueriesData<
-        InfiniteData<FollowedSessionPage, FollowedSessionPageParam> | FollowedSessionPage
-      >({ predicate: followedSessions }, (current) =>
+        InfiniteData<InboxSessionPage, InboxSessionCursor> | InboxSessionPage
+      >({ predicate: inboxSessions }, (current) =>
         archiveCachedSession(current, session.id, archivedAt),
       );
-      void queryClient.invalidateQueries({ predicate: followedSessions });
+      void queryClient.invalidateQueries({ predicate: inboxSessions });
     },
     [client, connectionID, queryClient],
   );
 }
 
 function archiveCachedSession(
-  current:
-    | InfiniteData<FollowedSessionPage, FollowedSessionPageParam>
-    | FollowedSessionPage
-    | undefined,
+  current: InfiniteData<InboxSessionPage, InboxSessionCursor> | InboxSessionPage | undefined,
   sessionID: string,
   archivedAt: number | undefined,
 ) {
@@ -506,19 +472,18 @@ function archiveCachedSession(
   if ("pages" in current) {
     return {
       ...current,
-      pages: current.pages.map((page) => setFollowedSessionArchived(page, sessionID, archivedAt)),
+      pages: current.pages.map((page) => setPageSessionArchived(page, sessionID, archivedAt)),
     };
   }
-  return setFollowedSessionArchived(current, sessionID, archivedAt);
+  return setPageSessionArchived(current, sessionID, archivedAt);
 }
 
-export function refetchFollowedProjects(input: {
+export function refetchInbox(input: {
   activeSessionsQuery: Refetchable;
   archivedSessionsQuery: Refetchable;
   canCheck: (location: LocationRef) => boolean;
   defaultLocationQuery: Refetchable;
   directoryQueries: readonly Refetchable[];
-  followedProjectCount: number;
   interactionQueries: readonly Refetchable[];
   knownLocations: readonly LocationRef[];
   projectsQuery: Refetchable;
@@ -532,10 +497,9 @@ export function refetchFollowedProjects(input: {
     input.projectsQuery.refetch(),
     input.defaultLocationQuery.refetch(),
     input.activeSessionsQuery.refetch(),
-    ...(input.followedProjectCount
-      ? [input.sessionsQuery.refetch(), input.archivedSessionsQuery.refetch()]
-      : []),
-    ...(input.followedProjectCount && input.search ? [input.searchSessionsQuery.refetch()] : []),
+    input.sessionsQuery.refetch(),
+    input.archivedSessionsQuery.refetch(),
+    ...(input.search ? [input.searchSessionsQuery.refetch()] : []),
     // refetch() bypasses enabled. Do not initialize a historical
     // location while its renewed directory probe is still pending.
     ...input.knownLocations.flatMap((knownLocation, index) => {

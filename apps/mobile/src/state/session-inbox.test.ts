@@ -8,84 +8,84 @@ import type {
 } from "@opencode2-mobile/opencode-adapter";
 
 import {
-  buildFollowedInboxSections,
-  type FollowedInboxRow,
-  failedFollowedSessionProjects,
-  fetchFollowedSessionPage,
-  flattenFollowedSessionPages,
+  buildInboxSections,
+  fetchInboxSessionPage,
+  flattenInboxSessionPages,
+  type InboxRow,
   isSessionUnread,
-  nextFollowedSessionPageParam,
-  setFollowedSessionArchived,
-  stabilizeFollowedInboxSections,
+  nextInboxSessionCursor,
+  recentProjectIDs,
+  setPageSessionArchived,
+  stabilizeInboxSections,
   uniqueLocations,
   workingSince,
-} from "./followed-project-inbox";
+} from "./session-inbox";
 
-type ListProjectSessionsCall = (
+type ListServerSessionsCall = (
   client: OpenCodeClient,
-  projectID: string,
   input: { archived?: boolean; cursor?: string },
   options?: { signal?: AbortSignal },
 ) => Promise<SessionsResponse>;
 
-const mockListProjectSessions = jest.fn<ListProjectSessionsCall>();
+const mockListServerSessions = jest.fn<ListServerSessionsCall>();
 
 jest.mock("@opencode2-mobile/opencode-adapter", () => ({
   getOpenCodeSession: jest.fn(),
-  listOpenCodeProjectSessions: (...args: Parameters<ListProjectSessionsCall>) =>
-    mockListProjectSessions(...args),
+  listOpenCodeServerSessions: (...args: Parameters<ListServerSessionsCall>) =>
+    mockListServerSessions(...args),
 }));
 
-test("paginates followed projects independently and contains a project failure", async () => {
-  mockListProjectSessions.mockReset();
-  let projectBAttempts = 0;
-  mockListProjectSessions.mockImplementation(async (_client, projectID, input) => {
-    if (projectID === "project-b") {
-      projectBAttempts += 1;
-      if (projectBAttempts === 1) throw new Error("offline");
-      return { cursor: {}, data: [session("ses_beta", 1, "project-b")] };
-    }
-    return {
-      cursor: { next: input.cursor ? null : "project-a:older" },
-      data: [session(`ses_${input.cursor ? "older" : "newer"}`, 2, "project-a")],
-    };
-  });
+test("pages root sessions across every project with one server cursor", async () => {
+  mockListServerSessions.mockReset();
+  mockListServerSessions.mockImplementation(async (_client, input) => ({
+    cursor: input.cursor ? {} : { next: "older" },
+    data: input.cursor
+      ? [session("ses_older", 1, "project-a")]
+      : [session("ses_newer", 3, "project-a"), session("ses_beta", 2, "project-b")],
+  }));
   const client = {} as OpenCodeClient;
 
-  const first = await fetchFollowedSessionPage(
+  const first = await fetchInboxSessionPage(client, undefined, { archived: false, limit: 30 });
+  // No project or directory filter: the server lists every project's roots in one list.
+  expect(mockListServerSessions).toHaveBeenCalledWith(
     client,
-    ["project-a", "project-b"],
-    { "project-a": undefined, "project-b": undefined },
-    { limit: 30 },
-  );
-
-  expect(first.failures).toEqual(["project-b"]);
-  expect(first.cursors).toEqual({ "project-a": "project-a:older", "project-b": undefined });
-  expect(nextFollowedSessionPageParam(first)).toEqual({
-    "project-a": "project-a:older",
-    "project-b": undefined,
-  });
-  const second = await fetchFollowedSessionPage(client, ["project-a", "project-b"], first.cursors, {
-    limit: 30,
-  });
-  expect(mockListProjectSessions).toHaveBeenCalledWith(
-    client,
-    "project-a",
-    {
-      cursor: "project-a:older",
-      limit: 30,
-      order: "desc",
-      parentID: null,
-    },
+    { archived: false, limit: 30, order: "desc", parentID: null },
     undefined,
   );
-  expect(nextFollowedSessionPageParam(second)).toBeUndefined();
-  expect(failedFollowedSessionProjects([first, second])).toEqual([]);
-  expect(flattenFollowedSessionPages([first, second]).map((item) => item.id)).toEqual([
+  expect(nextInboxSessionCursor(first)).toBe("older");
+  const second = await fetchInboxSessionPage(client, nextInboxSessionCursor(first), {
+    limit: 30,
+  });
+  expect(mockListServerSessions).toHaveBeenLastCalledWith(
+    client,
+    { cursor: "older", limit: 30, order: "desc", parentID: null },
+    undefined,
+  );
+  expect(nextInboxSessionCursor(second)).toBeUndefined();
+  expect(flattenInboxSessionPages([first, second]).map((item) => item.id)).toEqual([
     "ses_newer",
-    "ses_older",
     "ses_beta",
+    "ses_older",
   ]);
+});
+
+test("a failed page rejects so the list reports it", async () => {
+  mockListServerSessions.mockReset();
+  mockListServerSessions.mockRejectedValue(new Error("offline"));
+  await expect(
+    fetchInboxSessionPage({} as OpenCodeClient, undefined, { limit: 30 }),
+  ).rejects.toThrow("offline");
+});
+
+test("lists recent projects from unarchived sessions, newest first, once each", () => {
+  expect(
+    recentProjectIDs([
+      session("ses_a_old", 1, "project-a"),
+      session("ses_b", 5, "project-b"),
+      run(session("ses_c", 9, "project-c"), { archived: 1 }),
+      session("ses_a_new", 7, "project-a"),
+    ]),
+  ).toEqual(["project-a", "project-b"]);
 });
 
 test("builds non-overlapping sections and bubbles child work and attention once", () => {
@@ -105,7 +105,7 @@ test("builds non-overlapping sections and bubbles child work and attention once"
     title: "Input",
   } satisfies FormInfo;
 
-  const sections = buildFollowedInboxSections({
+  const sections = buildInboxSections({
     activeSessionIDs: [child.id, child.id],
     ancestrySessions: { [child.id]: child, [root.id]: root },
     forms: [form],
@@ -162,7 +162,7 @@ test.each(["permission", "form"] as const)(
       fields: [{ key: "answer", type: "string" }],
       sessionID: root.id,
     };
-    const sections = buildFollowedInboxSections({
+    const sections = buildInboxSections({
       activeSessionIDs: [root.id],
       ancestrySessions: {},
       projects: [],
@@ -184,7 +184,7 @@ test("shows actionable ancestry roots and orphan fallbacks outside loaded feed p
   const child = { ...session("ses_child", 3, "project-a"), parentID: olderRoot.id };
   const orphan = { ...session("ses_orphan", 4, "project-a"), parentID: "ses_missing" };
 
-  const sections = buildFollowedInboxSections({
+  const sections = buildInboxSections({
     activeSessionIDs: [child.id, orphan.id],
     ancestrySessions: {
       [child.id]: child,
@@ -214,7 +214,7 @@ test("background-only child work makes the root row working and still opens the 
   const root = session("ses_root", 2, "project-a");
   const child = { ...session("ses_child", 3, "project-a"), parentID: root.id };
 
-  const sections = buildFollowedInboxSections({
+  const sections = buildInboxSections({
     activeSessionIDs: [child.id],
     ancestrySessions: { [child.id]: child, [root.id]: root },
     forms: [],
@@ -250,7 +250,7 @@ test("labels a worktree only when the session runs outside the project's canonic
     location: { directory: "/worktrees/repo/feature-list" },
   };
 
-  const sections = buildFollowedInboxSections({
+  const sections = buildInboxSections({
     activeSessionIDs: [],
     ancestrySessions: {},
     forms: [],
@@ -284,7 +284,7 @@ test("keeps exact directories and workspace IDs distinct", () => {
 
 test("keeps global forms out of session ancestry without marking coverage unresolved", () => {
   const root = session("ses_root", 1, "project-a");
-  const sections = buildFollowedInboxSections({
+  const sections = buildInboxSections({
     activeSessionIDs: [],
     ancestrySessions: {},
     forms: [
@@ -315,7 +315,7 @@ test("keeps Needs you rows stable while their server timestamps change", () => {
     sessionID: item.id,
   }));
   const build = (rootSessions: SessionInfo[]) =>
-    buildFollowedInboxSections({
+    buildInboxSections({
       activeSessionIDs: [],
       ancestrySessions: {},
       forms: [],
@@ -329,9 +329,10 @@ test("keeps Needs you rows stable while their server timestamps change", () => {
 
   expect(previous.needsYou.map((row) => row.session.id)).toEqual(["ses_second", "ses_first"]);
   expect(next.needsYou.map((row) => row.session.id)).toEqual(["ses_first", "ses_second"]);
-  expect(
-    stabilizeFollowedInboxSections(next, previous).needsYou.map((row) => row.session.id),
-  ).toEqual(["ses_second", "ses_first"]);
+  expect(stabilizeInboxSections(next, previous).needsYou.map((row) => row.session.id)).toEqual([
+    "ses_second",
+    "ses_first",
+  ]);
 });
 
 test("orders Working by when each run started, with unknown starts last", () => {
@@ -340,7 +341,7 @@ test("orders Working by when each run started, with unknown starts last", () => 
   // The previous run ended after it started, so this run's start is not known yet.
   const unknown = run(session("ses_unknown", 10, "project-a"), { busy: 50, idle: 60 });
 
-  const sections = buildFollowedInboxSections({
+  const sections = buildInboxSections({
     activeSessionIDs: [late.id, early.id, unknown.id],
     ancestrySessions: {},
     forms: [],
@@ -381,7 +382,7 @@ test("lists only runs finished since the inbox started, newest first, split by a
     rootSessions: [before, never, created, older, newer, archived, archivedBefore],
   };
 
-  const sections = buildFollowedInboxSections({ ...input, recentSince: 1_000 });
+  const sections = buildInboxSections({ ...input, recentSince: 1_000 });
   expect(sections.recent.map((row) => row.session.id)).toEqual([
     "ses_newer",
     "ses_created",
@@ -391,10 +392,10 @@ test("lists only runs finished since the inbox started, newest first, split by a
   expect(sections.archived.map((row) => row.session.id)).toEqual(["ses_archived"]);
   expect(sections.archived[0]).toMatchObject({ archived: true, section: "archived" });
   // Until the device knows when its inbox started, nothing finished is listed.
-  const unstarted = buildFollowedInboxSections({ ...input, recentSince: undefined });
+  const unstarted = buildInboxSections({ ...input, recentSince: undefined });
   expect([...unstarted.recent, ...unstarted.archived]).toEqual([]);
   // Search lists every finished session.
-  expect(buildFollowedInboxSections({ ...input, recentSince: "all" }).recent).toHaveLength(5);
+  expect(buildInboxSections({ ...input, recentSince: "all" }).recent).toHaveLength(5);
 });
 
 test("finished rows are done, failed, or ready from the shared viewed time", () => {
@@ -408,7 +409,7 @@ test("finished rows are done, failed, or ready from the shared viewed time", () 
     outcome: "failed" as const,
   };
 
-  const sections = buildFollowedInboxSections({
+  const sections = buildInboxSections({
     activeSessionIDs: [],
     ancestrySessions: {},
     forms: [],
@@ -428,9 +429,9 @@ test("finished rows are done, failed, or ready from the shared viewed time", () 
   expect(isSessionUnread(session("ses_never", 1, "project-a"))).toBe(false);
 });
 
-test("pages each project back to the inbox start and asks for archived roots", async () => {
-  mockListProjectSessions.mockReset();
-  mockListProjectSessions.mockImplementation(async (_client, _projectID, input) => {
+test("pages back to the inbox start and asks for archived roots", async () => {
+  mockListServerSessions.mockReset();
+  mockListServerSessions.mockImplementation(async (_client, input) => {
     const page = Number(input.cursor ?? 0);
     // Each page is ten minutes older than the one before it.
     return {
@@ -440,30 +441,18 @@ test("pages each project back to the inbox start and asks for archived roots", a
   });
   const client = {} as OpenCodeClient;
 
-  const page = await fetchFollowedSessionPage(
-    client,
-    ["project-a"],
-    { "project-a": undefined },
-    { limit: 30, until: 10_000_000 - 1_000_000 },
-  );
-  expect(page.responses["project-a"]?.data.map((item) => item.id)).toEqual([
-    "ses_0",
-    "ses_1",
-    "ses_2",
-  ]);
-  expect(page.cursors).toEqual({ "project-a": "3" });
+  const page = await fetchInboxSessionPage(client, undefined, {
+    limit: 30,
+    until: 10_000_000 - 1_000_000,
+  });
+  expect(page.response.data.map((item) => item.id)).toEqual(["ses_0", "ses_1", "ses_2"]);
+  expect(page.cursor).toBe("3");
 
-  mockListProjectSessions.mockClear();
-  await fetchFollowedSessionPage(
+  mockListServerSessions.mockClear();
+  await fetchInboxSessionPage(client, undefined, { archived: true, limit: 50 });
+  expect(mockListServerSessions).toHaveBeenCalledTimes(1);
+  expect(mockListServerSessions).toHaveBeenCalledWith(
     client,
-    ["project-a"],
-    { "project-a": undefined },
-    { archived: true, limit: 50 },
-  );
-  expect(mockListProjectSessions).toHaveBeenCalledTimes(1);
-  expect(mockListProjectSessions).toHaveBeenCalledWith(
-    client,
-    "project-a",
     { archived: true, limit: 50, order: "desc", parentID: null },
     undefined,
   );
@@ -471,21 +460,18 @@ test("pages each project back to the inbox start and asks for archived roots", a
 
 test("moves a cached session between Recent and Archived", () => {
   const first = session("ses_first", 2, "project-a");
-  const page = {
-    cursors: {},
-    failures: [],
-    responses: { "project-a": { cursor: {}, data: [first, session("ses_other", 1, "project-a")] } },
-  };
+  const other = session("ses_other", 1, "project-b");
+  const page = { cursor: null, response: { cursor: {}, data: [first, other] } };
 
-  const archived = setFollowedSessionArchived(page, "ses_first", 50);
-  expect(archived.responses["project-a"]?.data[0]?.time.archived).toBe(50);
-  expect(archived.responses["project-a"]?.data[1]).toBe(page.responses["project-a"].data[1]);
-  const restored = setFollowedSessionArchived(archived, "ses_first", undefined);
-  expect(restored.responses["project-a"]?.data[0]?.time).not.toHaveProperty("archived");
-  expect(setFollowedSessionArchived(page, "ses_missing", 50)).toBe(page);
+  const archived = setPageSessionArchived(page, "ses_first", 50);
+  expect(archived.response.data[0]?.time.archived).toBe(50);
+  expect(archived.response.data[1]).toBe(other);
+  const restored = setPageSessionArchived(archived, "ses_first", undefined);
+  expect(restored.response.data[0]?.time).not.toHaveProperty("archived");
+  expect(setPageSessionArchived(page, "ses_missing", 50)).toBe(page);
 });
 
-type InboxInput = Parameters<typeof buildFollowedInboxSections>[0];
+type InboxInput = Parameters<typeof buildInboxSections>[0];
 
 const archivedCutoffSessions = [
   run(session("ses_arch_attention", 8, "project-a"), { archived: 1 }),
@@ -780,7 +766,7 @@ test.each<{
     name: "duplicate sessions and requests",
   },
 ])("pins inbox sections: $name", ({ expected, input }) => {
-  const sections = buildFollowedInboxSections({
+  const sections = buildInboxSections({
     activeSessionIDs: [],
     ancestrySessions: {},
     forms: [],
@@ -813,7 +799,7 @@ test.each<{
   });
 });
 
-function describeRow(row: FollowedInboxRow) {
+function describeRow(row: InboxRow) {
   return [
     row.session.id,
     row.status,

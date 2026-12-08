@@ -20,7 +20,6 @@ import {
 } from "../screens/app-shell";
 import { ConnectionScreen } from "../screens/connection-screen";
 import { DiffScreen } from "../screens/diff-screen";
-import { FollowedProjectsScreen } from "../screens/followed-projects-screen";
 import { NewSessionScreen } from "../screens/new-session-screen";
 import { NotificationPairingScreen } from "../screens/notification-pairing-screen";
 import { SessionScreen, WorkspaceScreen } from "../screens/workspace-screen";
@@ -36,7 +35,6 @@ export type RootStackParamList = {
     location: LocationRef;
     mode: "branch" | "working";
   };
-  FollowedProjects: undefined;
   NewSession: undefined;
   Pairing: undefined;
   Pending: undefined;
@@ -149,11 +147,6 @@ export function RootNavigation() {
         component={SettingsScreen}
         name="Settings"
         options={({ navigation }) => managementScreenOptions(navigation, "Settings")}
-      />
-      <Stack.Screen
-        component={FollowedProjectsScreen}
-        name="FollowedProjects"
-        options={({ navigation }) => managementScreenOptions(navigation, "Followed projects")}
       />
       <Stack.Screen
         name="Connections"

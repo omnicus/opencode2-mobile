@@ -3,21 +3,23 @@ import type {
   LocationGetOutput,
   OpenCodeClient,
   ProjectListOutput,
+  SessionInfo,
 } from "@opencode2-mobile/opencode-adapter";
 
-import { locationKey } from "./followed-project-inbox";
+import { locationKey } from "./session-inbox";
 import {
   attentionCoverageReasons,
+  discoverInboxLocations,
   failedProjectSummaries,
-  followedInboxWindow,
   inboxPreferencesFor,
-  initialFollowedProjectID,
+  inboxSessionWindow,
   labelProject,
   locationFailureSource,
   nextLocationSelection,
+  protectedLocationKeys,
   requireClient,
   withSectionExpanded,
-} from "./followed-projects-model";
+} from "./session-inbox-model";
 
 jest.mock("@opencode2-mobile/opencode-adapter", () => ({}));
 
@@ -64,17 +66,53 @@ test("keeps inbox preferences to the connection that loaded them", () => {
 });
 
 test("limits the active list to the inbox start once it is known", () => {
-  expect(followedInboxWindow(undefined)).toEqual({ fetchFilter: {}, keyFilter: {} });
-  expect(followedInboxWindow(1_000)).toEqual({
+  expect(inboxSessionWindow(undefined)).toEqual({ fetchFilter: {}, keyFilter: {} });
+  expect(inboxSessionWindow(1_000)).toEqual({
     fetchFilter: { until: 1_000 },
     keyFilter: { since: 1_000 },
   });
 });
 
-test("prefers the default project for the first follow", () => {
-  expect(initialFollowedProjectID(projects, "project-b")).toBe("project-b");
-  expect(initialFollowedProjectID(projects, "project-missing")).toBe("project-a");
-  expect(initialFollowedProjectID([], undefined)).toBeUndefined();
+test("checks requests where inbox sessions live, never at every server project", () => {
+  const root = {
+    id: "ses_root",
+    location: { directory: "/work/alpha/session" },
+    projectID: "project-a",
+  } as SessionInfo;
+  const child = {
+    id: "ses_child",
+    location: { directory: "/work/gamma" },
+    projectID: "project-c",
+  } as SessionInfo;
+  const locations = discoverInboxLocations({
+    activeAncestrySessions: { ses_child: child },
+    attentionLocations: [{ directory: "/work/asked" }],
+    eventLocations: {
+      failures: 0,
+      locations: [{ directory: "/work/event", project: alpha } as unknown as LocationGetOutput],
+    },
+    rootSessions: [root],
+    selectedLocation: { directory: "/work/default", project: beta } as unknown as LocationGetOutput,
+  });
+  expect(locations.map((location) => location.directory)).toEqual([
+    "/work/alpha/session",
+    "/work/asked",
+    "/work/default",
+    "/work/event",
+    "/work/gamma",
+  ]);
+  // The project's own directory and worktrees are not checked unless a session lives there.
+  expect(locations.map((location) => location.directory)).not.toContain("/work/alpha-tree");
+});
+
+test("never retires a project's own directory", () => {
+  const keys = protectedLocationKeys({
+    activeAncestrySessions: {},
+    attentionLocations: [],
+    projects,
+  });
+  expect(keys.has(locationKey({ directory: "/work/alpha" }))).toBe(true);
+  expect(keys.has(locationKey({ directory: "/work/alpha-tree" }))).toBe(false);
 });
 
 test("keeps the current selection when the location is unchanged", () => {
@@ -142,12 +180,9 @@ test("reports each incomplete coverage reason in a stable order", () => {
     failedLocationCount: 0,
     interactionAncestryFailureCount: 0,
     location: undefined,
-    preferenceLoadFailed: false,
-    projectIDs: ["project-a"],
-    selectedLocationQuery: { data: undefined, isError: true },
+    selectedLocationQuery: { isError: true },
     selectedLocationRetired: false,
-    sessionProjectFailureCount: 0,
-    unavailableProjectCount: 0,
+    sessionPageFailed: false,
     unmatchedSessionCount: 0,
   };
   expect(attentionCoverageReasons(complete)).toEqual([]);
@@ -158,36 +193,27 @@ test("reports each incomplete coverage reason in a stable order", () => {
       failedLocationCount: 1,
       interactionAncestryFailureCount: 1,
       location: { directory: "/work/alpha" },
-      preferenceLoadFailed: true,
-      projectIDs: ["project-a"],
-      selectedLocationQuery: { data: undefined, isError: true },
+      selectedLocationQuery: { isError: true },
       selectedLocationRetired: false,
-      sessionProjectFailureCount: 1,
-      unavailableProjectCount: 1,
+      sessionPageFailed: true,
       unmatchedSessionCount: 1,
     }),
   ).toEqual([
-    "followed-project-unavailable",
-    "project-session-page-failed",
+    "session-page-failed",
     "active-session-metadata-failed",
     "event-location-failed",
     "selected-location-failed",
     "location-interaction-failed",
     "interaction-session-metadata-failed",
     "session-parent-unresolved",
-    "followed-project-preference-failed",
   ]);
-  const selectedLocation = {
-    directory: "/outside",
-    project: { canonical: "/outside", directory: "/outside", id: "project-outside" },
-  } as LocationGetOutput;
+  // Every project counts now, so a failed selected location outside any one project counts too.
   expect(
     attentionCoverageReasons({
       ...complete,
       location: { directory: "/outside" },
-      selectedLocationQuery: { data: selectedLocation, isError: true },
     }),
-  ).toEqual([]);
+  ).toEqual(["selected-location-failed"]);
   expect(
     attentionCoverageReasons({
       ...complete,

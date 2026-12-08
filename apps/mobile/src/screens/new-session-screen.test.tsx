@@ -49,9 +49,6 @@ const gammaLocation = {
   directory: gamma.canonical,
   project: { canonical: gamma.canonical, directory: gamma.canonical, id: gamma.id },
 };
-const mockSetFollowedProjectIds = jest.fn<(...args: unknown[]) => Promise<void>>(
-  async () => undefined,
-);
 const mockRefetch = jest.fn<() => Promise<void>>(async () => undefined);
 const mockClearDraft = jest.fn();
 let mockSelection: Record<string, unknown>;
@@ -155,16 +152,12 @@ beforeEach(() => {
   mockInitialDraft = "";
   mockTablet = false;
   mockSelection = {
-    followedProjectIds: [alpha.id, beta.id],
     location: undefined,
-    preferencesError: false,
-    preferencesLoading: false,
-    preferencesSaving: false,
     projects: [alpha, beta, gamma],
     projectsError: false,
     projectsLoading: false,
+    recentProjectIds: [alpha.id, beta.id],
     refetch: mockRefetch,
-    setFollowedProjectIds: mockSetFollowedProjectIds,
   };
   mockGetDefaultLocation.mockResolvedValue(alphaLocation);
   jest.mocked(listOpenCodeAgents).mockResolvedValue({ data: [] } as never);
@@ -185,7 +178,7 @@ beforeEach(() => {
   }));
 });
 
-test("lists followed projects above the composer with nothing selected", async () => {
+test("lists recent projects above the composer with nothing selected", async () => {
   renderScreen();
 
   for (const name of ["Alpha", "Beta"]) {
@@ -295,7 +288,6 @@ test("sending creates the session, hands the message over, and opens it", async 
     }),
   );
   expect(mockClearDraft).toHaveBeenCalled();
-  expect(mockSetFollowedProjectIds).not.toHaveBeenCalled();
 });
 
 test("creates with the agent and model the composer shows", async () => {
@@ -349,7 +341,7 @@ test("choosing a worktree sends the session there", async () => {
   );
 });
 
-test("an unfollowed project from search is followed before creation", async () => {
+test("a project found through search starts a session with nothing to add first", async () => {
   mockInitialDraft = "Hello";
   renderScreen();
 
@@ -357,32 +349,14 @@ test("an unfollowed project from search is followed before creation", async () =
   fireEvent.changeText(await screen.findByLabelText("Search projects"), "gam");
   fireEvent.press(await screen.findByRole("button", { name: /^Gamma, / }));
 
-  const gammaRow = await screen.findByRole("button", { name: "Gamma, Will be added to Sessions" });
+  // The inbox lists every project, so no row promises to add the project anywhere.
+  const gammaRow = await screen.findByRole("button", { name: "Gamma" });
   expect(gammaRow).toHaveProp("accessibilityState", expect.objectContaining({ selected: true }));
   await sendWhenReady();
 
   await waitFor(() =>
-    expect(mockSetFollowedProjectIds).toHaveBeenCalledWith([alpha.id, beta.id, gamma.id]),
-  );
-  await waitFor(() =>
     expect(mockCreateSession).toHaveBeenCalledWith({}, gammaLocation, {}, expect.anything()),
   );
-  expect(mockSetFollowedProjectIds.mock.invocationCallOrder[0]).toBeLessThan(
-    mockCreateSession.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
-  );
-});
-
-test("does not create when adding an unfollowed project fails", async () => {
-  mockSetFollowedProjectIds.mockRejectedValueOnce(new Error("storage failed"));
-  mockInitialDraft = "Hello";
-  renderScreen();
-  fireEvent.press(await screen.findByRole("button", { name: "All projects" }));
-  fireEvent.press(await screen.findByRole("button", { name: /^Gamma, / }));
-  await sendWhenReady();
-
-  expect(await screen.findByRole("alert")).toHaveTextContent(/could not be created/i);
-  expect(mockCreateSession).not.toHaveBeenCalled();
-  expect(mockClearDraft).not.toHaveBeenCalled();
 });
 
 test("keeps the message here when it cannot be handed to the new session", async () => {
@@ -507,18 +481,6 @@ test("the swipe back gesture also cancels creation", async () => {
   expect(navigation.replace).not.toHaveBeenCalled();
 });
 
-test("ignores project presses while preferences are saving", async () => {
-  mockSelection.preferencesSaving = true;
-  renderScreen();
-  fireEvent.press(await screen.findByRole("button", { name: "Beta" }));
-
-  expect(screen.getByRole("button", { name: "Beta" })).toHaveProp(
-    "accessibilityState",
-    expect.objectContaining({ selected: false }),
-  );
-  expect(screen.getByRole("button", { name: "Alpha" })).toBeOnTheScreen();
-});
-
 test("explains empty search results", async () => {
   renderScreen();
   fireEvent.press(await screen.findByRole("button", { name: "All projects" }));
@@ -530,12 +492,13 @@ test("explains empty search results", async () => {
   expect(await screen.findByRole("button", { name: "Alpha" })).toBeOnTheScreen();
 });
 
-test("with nothing followed, offers every project through search", async () => {
-  mockSelection.followedProjectIds = [];
+test("with no recent sessions, offers the server's default project and search", async () => {
+  mockSelection.recentProjectIds = [];
   renderScreen();
 
   expect(await screen.findByRole("button", { name: "All projects" })).toBeOnTheScreen();
-  expect(screen.queryByRole("button", { name: /^Alpha/ })).toBeNull();
+  expect(await screen.findByRole("button", { name: "Alpha" })).toBeOnTheScreen();
+  expect(screen.queryByRole("button", { name: /^Beta/ })).toBeNull();
   expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
 });
 

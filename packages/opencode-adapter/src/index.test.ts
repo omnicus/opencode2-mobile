@@ -39,8 +39,8 @@ import {
   listOpenCodeMessages,
   listOpenCodeModels,
   listOpenCodePermissionRequests,
-  listOpenCodeProjectSessions,
   listOpenCodeProjects,
+  listOpenCodeServerSessions,
   listOpenCodeSessionInbox,
   listOpenCodeSessions,
   listOpenCodeSkills,
@@ -704,7 +704,7 @@ it("settles forms through the generated HTTP client against the fake API", async
   });
 });
 
-it("lists and validates sessions for one project", async () => {
+it("lists and validates sessions across the server", async () => {
   const sessionList = vi.fn(
     async (): Promise<SessionsResponse> => ({
       cursor: { next: "older" },
@@ -726,40 +726,16 @@ it("lists and validates sessions for one project", async () => {
   const options = { signal: new AbortController().signal };
 
   await expect(
-    listOpenCodeProjectSessions(
+    listOpenCodeServerSessions(
       client,
-      "project-1",
       { cursor: "newer", limit: 30, order: "desc", parentID: null, search: "query" },
       options,
     ),
   ).resolves.toMatchObject({ data: [{ id: "ses_project" }] });
+  // No project or directory: the list spans every project on the server.
   expect(sessionList).toHaveBeenCalledWith(
-    {
-      cursor: "newer",
-      limit: 30,
-      order: "desc",
-      parentID: null,
-      project: "project-1",
-      search: "query",
-    },
+    { cursor: "newer", limit: 30, order: "desc", parentID: null, search: "query" },
     options,
-  );
-
-  sessionList.mockResolvedValueOnce({
-    cursor: {},
-    data: [
-      {
-        cost: 0,
-        id: "ses_wrong_project",
-        location: { directory: "/other" },
-        projectID: "project-2",
-        time: { created: 1, updated: 2 },
-        tokens: { cache: { read: 0, write: 0 }, input: 0, output: 0, reasoning: 0 },
-      },
-    ],
-  });
-  await expect(listOpenCodeProjectSessions(client, "project-1")).rejects.toThrow(
-    "MALFORMED_PROJECT_SESSION_LIST",
   );
 
   sessionList.mockResolvedValueOnce({
@@ -776,9 +752,9 @@ it("lists and validates sessions for one project", async () => {
       },
     ],
   });
-  await expect(
-    listOpenCodeProjectSessions(client, "project-1", { parentID: null }),
-  ).rejects.toThrow("MALFORMED_SESSION_PARENT_FILTER");
+  await expect(listOpenCodeServerSessions(client, { parentID: null })).rejects.toThrow(
+    "MALFORMED_SESSION_PARENT_FILTER",
+  );
 });
 
 it("requires and forwards explicit locations for location-scoped operations", async () => {

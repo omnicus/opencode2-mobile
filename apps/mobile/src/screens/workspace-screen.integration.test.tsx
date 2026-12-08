@@ -77,7 +77,7 @@ let mockHasNextSessionPage = false;
 let mockSessionsFetchingNextPage = false;
 let mockSessionsError = false;
 let mockRuntimeStatus: "connected" | "reconnecting" = "connected";
-let mockFollowedProjectIds = ["project-1"];
+let mockRecentProjectIds = ["project-1"];
 let mockEmptyInbox = false;
 let mockArchivedCount = 0;
 let mockRowCount = 120;
@@ -111,7 +111,7 @@ afterEach(() => {
   mockSessionsFetchingNextPage = false;
   mockSessionsError = false;
   mockRuntimeStatus = "connected";
-  mockFollowedProjectIds = ["project-1"];
+  mockRecentProjectIds = ["project-1"];
   mockEmptyInbox = false;
   mockArchivedCount = 0;
   mockRowCount = 120;
@@ -319,7 +319,7 @@ jest.mock("../state/workspace-selection-context", () => ({
     },
     blockedSessionIds: new Set(mockWorkspacePermissions.map((request) => request.sessionID)),
     fetchNextPage: mockFetchNextSessionPage,
-    followedProjectIds: mockFollowedProjectIds,
+    recentProjectIds: mockRecentProjectIds,
     formLocations: new Map(),
     forms: [],
     hasNextPage: mockHasNextSessionPage,
@@ -341,8 +341,6 @@ jest.mock("../state/workspace-selection-context", () => ({
     interactionsLoading: false,
     pendingCount: mockWorkspaceNeedsAttention ? 1 : mockWorkspacePermissions.length,
     permissions: mockWorkspacePermissions,
-    preferencesLoading: false,
-    preferencesSaving: false,
     projects: mockSelectionProjects,
     projectsError: false,
     projectsLoading: false,
@@ -351,11 +349,9 @@ jest.mock("../state/workspace-selection-context", () => ({
     search: "",
     sessionsError: mockSessionsError,
     sessionsLoading: false,
-    setFollowedProjectIds: jest.fn(async () => undefined),
     setLocation: mockSetLocation,
     setSearch: jest.fn(),
     setSectionExpanded: mockSetSectionExpanded,
-    unavailableProjectIds: [],
     workingExpanded: mockWorkingExpanded,
   }),
 }));
@@ -860,6 +856,25 @@ test.each([
   }
 });
 
+test("the PRs tab checks only projects with inbox sessions, and none without them", async () => {
+  mockSelectionProjects = [
+    { canonical: "/workspace", id: "project-1", sandboxes: [], time: { created: 1 } },
+    { canonical: "/idle", id: "project-idle", sandboxes: [], time: { created: 1 } },
+  ];
+  mockRecentProjectIds = [];
+  const view = renderWorkspace();
+  try {
+    await screen.findByText("Session 0");
+    fireEvent.press(screen.getByRole("tab", { name: "PRs" }));
+    expect(await screen.findByRole("header", { name: "No recent projects" })).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Choose projects" })).toBeNull();
+    // Each check runs gh on the server, so a project with no inbox session is never checked.
+    expect(mockListPullRequests).not.toHaveBeenCalled();
+  } finally {
+    view.cleanup();
+  }
+});
+
 const filterPullRequests = [
   {
     branch: "feature/ready",
@@ -879,7 +894,7 @@ const filterPullRequests = [
 ];
 
 test("saved PR filters narrow the list, and only the chosen project is checked", async () => {
-  mockFollowedProjectIds = ["project-1", "project-2"];
+  mockRecentProjectIds = ["project-1", "project-2"];
   mockSelectionProjects = [
     { canonical: "/workspace", id: "project-1", name: "App", sandboxes: [], time: { created: 1 } },
     { canonical: "/other", id: "project-2", name: "Other", sandboxes: [], time: { created: 1 } },
@@ -970,20 +985,17 @@ test("Android back returns from another tab to Chat before leaving", async () =>
   }
 });
 
-test("with no followed projects, offers Choose projects and New session", async () => {
-  mockFollowedProjectIds = [];
+test("with no sessions yet, shows the idle inbox and offers New session, not a project list", async () => {
+  mockRecentProjectIds = [];
   mockEmptyInbox = true;
   const navigate = jest.fn();
   const view = renderWorkspace(navigate);
   try {
     expect(
-      await screen.findByRole("header", { name: "No projects followed yet" }),
+      await screen.findByRole("header", { name: "Nothing needs you right now" }),
     ).toBeOnTheScreen();
-    expect(
-      screen.getByText(/Sessions from the projects you follow show up here/),
-    ).toBeOnTheScreen();
-    fireEvent.press(screen.getByRole("button", { name: "Choose projects" }));
-    expect(navigate).toHaveBeenCalledWith("FollowedProjects");
+    expect(screen.queryByRole("button", { name: "Choose projects" })).toBeNull();
+    expect(screen.getByLabelText("Search sessions")).toBeOnTheScreen();
     fireEvent.press(screen.getByRole("button", { name: "New session" }));
     expect(navigate).toHaveBeenCalledWith("NewSession");
   } finally {

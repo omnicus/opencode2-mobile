@@ -6,7 +6,7 @@ import { attentionAccessibilityValue } from "./attention-labels";
 
 const ripple = rippleFeedback.row;
 
-type HeaderDestination = "Connections" | "FollowedProjects" | "Pending" | "Settings";
+type HeaderDestination = "Connections" | "Pending" | "Settings";
 
 export function WorkspaceHeaderActions({
   navigate,
@@ -24,7 +24,7 @@ export function WorkspaceHeaderActions({
     <View style={styles.actions}>
       {onNewSession ? <NewSessionButton onPress={onNewSession} /> : null}
       <Pressable
-        accessibilityHint="Opens requests that need you, followed projects, connections, and device settings"
+        accessibilityHint="Opens requests that need you, connections, and device settings"
         accessibilityLabel="Settings"
         accessibilityValue={{
           text: attentionAccessibilityValue(count, selection.attentionCoverage),

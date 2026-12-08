@@ -99,19 +99,17 @@ test("keeps all-parent and root-session list parameters distinct", () => {
   );
 });
 
-test("scopes followed project pages by ordered projects and reconciliation revision", () => {
+test("scopes server-wide inbox pages by filter and reconciliation revision", () => {
   expect(
-    openCodeQueryKeys.followedProjectSessions(
+    openCodeQueryKeys.inboxSessions(
       "connection-1",
-      ["project-b", "project-a"],
       { limit: 30, order: "desc", parentID: null },
       4,
     ),
   ).toEqual([
     "opencode",
     "connection-1",
-    "followed-project-sessions",
-    ["project-b", "project-a"],
+    "inbox-sessions",
     30,
     "desc",
     null,
@@ -121,17 +119,15 @@ test("scopes followed project pages by ordered projects and reconciliation revis
     4,
   ]);
   expect(
-    openCodeQueryKeys.followedProjectSessions(
+    openCodeQueryKeys.inboxSessions(
       "connection-1",
-      ["project-a"],
       { archived: true, limit: 50, order: "desc", parentID: null, since: 1_000 },
       4,
     ),
   ).toEqual([
     "opencode",
     "connection-1",
-    "followed-project-sessions",
-    ["project-a"],
+    "inbox-sessions",
     50,
     "desc",
     null,

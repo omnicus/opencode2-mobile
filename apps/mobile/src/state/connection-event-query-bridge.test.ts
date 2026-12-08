@@ -48,14 +48,13 @@ test("coalesces session metadata invalidations", () => {
     "session-1",
     {},
   );
-  const followedKey = openCodeQueryKeys.followedProjectSessions(
+  const inboxKey = openCodeQueryKeys.inboxSessions(
     "connection-1",
-    ["project-1"],
     { limit: 30, order: "desc", parentID: null },
     1,
   );
   queryClient.setQueryData(messageKey, []);
-  queryClient.setQueryData(followedKey, []);
+  queryClient.setQueryData(inboxKey, []);
 
   bridge.apply(sessionRenamedEvent("event-1"));
   bridge.apply(sessionRenamedEvent("event-2"));
@@ -65,9 +64,9 @@ test("coalesces session metadata invalidations", () => {
   scheduled[0]?.();
   expect(invalidate).toHaveBeenCalledTimes(1);
   const messageQuery = queryClient.getQueryCache().find({ queryKey: messageKey });
-  const followedQuery = queryClient.getQueryCache().find({ queryKey: followedKey });
+  const inboxQuery = queryClient.getQueryCache().find({ queryKey: inboxKey });
   expect(messageQuery && invalidate.mock.calls[0]?.[0]?.predicate?.(messageQuery)).toBe(false);
-  expect(followedQuery && invalidate.mock.calls[0]?.[0]?.predicate?.(followedQuery)).toBe(true);
+  expect(inboxQuery && invalidate.mock.calls[0]?.[0]?.predicate?.(inboxQuery)).toBe(true);
   queryClient.clear();
 });
 
@@ -790,14 +789,13 @@ test.each([
   const bridge = new ConnectionEventQueryBridge(queryClient, "connection-1", (callback) =>
     callback(),
   );
-  const followedKey = openCodeQueryKeys.followedProjectSessions(
+  const inboxKey = openCodeQueryKeys.inboxSessions(
     "connection-1",
-    ["project-1"],
     { archived: true, limit: 50, order: "desc", parentID: null },
     0,
   );
   const permissionsKey = openCodeQueryKeys.permissions("connection-1", { directory: "/first" });
-  queryClient.setQueryData(followedKey, { cursors: {}, failures: [], responses: {} });
+  queryClient.setQueryData(inboxKey, { cursors: {}, failures: [], responses: {} });
   queryClient.setQueryData(permissionsKey, { data: [], location: { directory: "/first" } });
 
   bridge.apply({
@@ -811,9 +809,9 @@ test.each([
 
   expect(invalidate).toHaveBeenCalledTimes(1);
   const predicate = invalidate.mock.calls[0]?.[0]?.predicate;
-  const followed = queryClient.getQueryCache().find({ queryKey: followedKey });
+  const inboxQuery = queryClient.getQueryCache().find({ queryKey: inboxKey });
   const permissions = queryClient.getQueryCache().find({ queryKey: permissionsKey });
-  expect(followed && predicate?.(followed)).toBe(true);
+  expect(inboxQuery && predicate?.(inboxQuery)).toBe(true);
   expect(permissions && predicate?.(permissions)).toBe(false);
   queryClient.clear();
 });

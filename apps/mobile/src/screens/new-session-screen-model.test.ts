@@ -12,14 +12,13 @@ import {
   projectBrowserState,
   projectLabel,
   projectLocations,
-  projectRows,
 } from "./new-session-screen-model";
 
 function project(id: string, canonical = `/projects/${id}`, sandboxes: string[] = []): Project {
   return { canonical, id, sandboxes, time: { active: 1, created: 1, updated: 1 } };
 }
 
-test("orders followed projects by follow order before the server order", () => {
+test("orders recent projects, most recent first, before the server order", () => {
   const projects = [project("a"), project("b"), project("c"), project("d")];
 
   expect(orderProjects(projects, ["d", "b"]).map(({ id }) => id)).toEqual(["d", "b", "a", "c"]);
@@ -31,23 +30,6 @@ test("matches projects by label, path, worktree, and id", () => {
   expect(matchingProjects(projects, "")).toBe(projects);
   expect(matchingProjects(projects, "feature").map(({ id }) => id)).toEqual(["beta"]);
   expect(matchingProjects(projects, "missing")).toEqual([]);
-});
-
-test("builds followed and other project sections", () => {
-  const projects = [project("a"), project("b")];
-  const followed = new Set(["a"]);
-
-  expect(projectRows(projects, followed, false).map(({ id }) => id)).toEqual([
-    "section-followed",
-    "project-a",
-  ]);
-  expect(projectRows(projects, followed, true).map(({ id }) => id)).toEqual([
-    "section-followed",
-    "project-a",
-    "section-other",
-    "project-b",
-  ]);
-  expect(projectRows(projects, new Set(), false)).toEqual([]);
 });
 
 test("labels projects by name, final path segment, then id", () => {
@@ -112,8 +94,8 @@ test("describes an empty project list with or without a search", () => {
     title: 'No projects match "Gamma"',
   });
   expect(emptyProjectListCopy(false, " ")).toEqual({
-    copy: "Browse server projects to start a session.",
-    title: "No followed projects",
+    copy: "This server has no projects yet.",
+    title: "No projects",
   });
 });
 
@@ -124,12 +106,22 @@ test("classifies session creation failures", () => {
   expect(createSessionFailure("REQUEST_ABORTED")).toBe("failed");
 });
 
-test("the picker lists followed projects in order and shows an unfollowed choice first", () => {
+test("the picker lists recent projects in order and shows another choice first", () => {
   const projects = [project("a"), project("b"), project("c")];
 
   expect(pickerProjects(projects, ["b", "a"], "a").map(({ id }) => id)).toEqual(["b", "a"]);
   expect(pickerProjects(projects, ["b", "a"], "c").map(({ id }) => id)).toEqual(["c", "b", "a"]);
   expect(pickerProjects(projects, [], undefined)).toEqual([]);
+});
+
+test("the picker falls back to the server's default project and caps recent projects", () => {
+  const projects = ["a", "b", "c", "d", "e", "f", "g"].map((id) => project(id));
+
+  expect(pickerProjects(projects, [], undefined, "c").map(({ id }) => id)).toEqual(["c"]);
+  expect(pickerProjects(projects, ["a"], undefined, "c").map(({ id }) => id)).toEqual(["a"]);
+  expect(
+    pickerProjects(projects, ["g", "f", "e", "d", "c", "b", "a"], undefined).map(({ id }) => id),
+  ).toEqual(["g", "f", "e", "d", "c"]);
 });
 
 test("a new session's location follows the last one worked in, or the main directory", () => {

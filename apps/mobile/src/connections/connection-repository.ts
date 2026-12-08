@@ -224,9 +224,7 @@ async function clearServerScopedState(txn: SQLiteDatabase, profileId: string) {
   const notificationSecretRef = await stageNotificationPairingRemoval(txn, profileId);
   await txn.runAsync("DELETE FROM session_drafts WHERE connection_id = ?", profileId);
   await txn.runAsync("DELETE FROM unresolved_prompt_admissions WHERE connection_id = ?", profileId);
-  await txn.runAsync("DELETE FROM followed_projects WHERE connection_id = ?", profileId);
   await txn.runAsync("DELETE FROM model_favorites WHERE connection_id = ?", profileId);
-  await txn.runAsync("DELETE FROM followed_project_preferences WHERE connection_id = ?", profileId);
   return notificationSecretRef;
 }
 

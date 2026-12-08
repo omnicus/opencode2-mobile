@@ -41,7 +41,10 @@ if [ -d coverage ]; then
   done
 fi
 
-exec uvx --from "git+https://github.com/unclebob/crapper@$crapper_commit" crapper \
+# crapper does not pin its parser package. tree-sitter-language-pack 2.0.0
+# removed the `download` function that crapper imports, so stay on 1.x.
+exec uvx --with "tree-sitter-language-pack<2" \
+  --from "git+https://github.com/unclebob/crapper@$crapper_commit" crapper \
   ${coverage[@]+"${coverage[@]}"} "$@" \
   apps/mobile/src \
   apps/mobile/plugins \
