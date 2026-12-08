@@ -1,6 +1,6 @@
 import { expect, test } from "@jest/globals";
 
-import type { AttentionCoverage } from "../state/followed-projects-model";
+import type { AttentionCoverage } from "../state/session-inbox-model";
 import {
   affectedProjectsText,
   allKnownLocationsFailed,

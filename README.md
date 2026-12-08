@@ -9,7 +9,8 @@ affiliated with the OpenCode team or Anomaly.
 
 ## Mobile workflow
 
-Keep track of active and blocked sessions across followed projects.
+Keep track of active and blocked sessions across every project on your OpenCode
+server.
 
 <p align="center">
   <img src="docs/images/screenshots/01-sessions.png" alt="Session inbox with active work and a session that needs input" width="600">
@@ -55,8 +56,8 @@ create an encrypted, short-lived bootstrap challenge. Normal notification
 processing never uses the credential. See the notification setup document for
 the signed-build workflow and pairing trust model.
 
-The app supports saved connections, followed projects, session management,
-paginated transcripts, text prompts, permission and form responses, encrypted
+The app supports saved connections, a server-wide session inbox, session
+management, paginated transcripts, text prompts, permission and form responses, encrypted
 drafts, and optional self-hosted permission, form, and session-completion
 notifications. It stores Basic or Bearer
 credentials only in SecureStore. `TODO.md` tracks the remaining product and

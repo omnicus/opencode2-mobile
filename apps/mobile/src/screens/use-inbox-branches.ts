@@ -2,17 +2,13 @@ import { getOpenCodeVcs, type ProjectListOutput } from "@opencode2-mobile/openco
 import { useQueries } from "@tanstack/react-query";
 
 import { useConnectionRuntime } from "../state/connection-runtime-context";
-import {
-  type FollowedInboxRow,
-  locationKey,
-  uniqueLocations,
-} from "../state/followed-project-inbox";
 import { openCodeQueryKeys } from "../state/open-code-query-keys";
+import { type InboxRow, locationKey, uniqueLocations } from "../state/session-inbox";
 
 // Git info is not stored on the session, so load the branch for each location the rows show.
 // Reading VCS initializes a location on the server, so only a project's checkout and its current
 // worktrees are read. A retired worktree directory shows its name without a branch.
-export function useInboxBranches(rows: readonly FollowedInboxRow[], projects: ProjectListOutput) {
+export function useInboxBranches(rows: readonly InboxRow[], projects: ProjectListOutput) {
   const runtime = useConnectionRuntime();
   const connectionId = runtime.connectionId;
   const client = runtime.restClient;

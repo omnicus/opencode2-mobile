@@ -50,16 +50,14 @@ export const openCodeQueryKeys = {
   fileFind(connectionId: string, location: LocationRef, query: string, limit: number) {
     return [...locationKey(connectionId, location), "file-find", query, limit] as const;
   },
-  followedProjectSessions(
+  inboxSessions(
     connectionId: string,
-    projectIds: readonly string[],
     parameters: SessionListKeyParameters,
     reconciliationRevision: number,
   ) {
     return [
       ...connectionKey(connectionId),
-      "followed-project-sessions",
-      [...projectIds],
+      "inbox-sessions",
       parameters.limit ?? null,
       parameters.order ?? null,
       parameters.search ?? null,

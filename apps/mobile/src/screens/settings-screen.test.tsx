@@ -85,11 +85,11 @@ afterEach(() => {
   Dimensions.set({ window: originalWindow, screen: originalScreen });
 });
 
-test("opens Needs you, then connections and followed projects, from the first groups", async () => {
+test("opens Needs you, then connections, from the first groups", async () => {
   const navigation = renderSettings();
   expect(screen.getAllByRole("header").map((header) => header.props.children)).toEqual([
     "Requests",
-    "Server and projects",
+    "Server",
     "Transcript",
     "Security and notifications",
     "App and support",
@@ -99,19 +99,14 @@ test("opens Needs you, then connections and followed projects, from the first gr
     text: "2 requests need you, up to date",
   });
   expect(screen.getByText("2")).toBeOnTheScreen();
-  const rows = screen
-    .getAllByRole("button")
-    .map((button) => button.props.accessibilityLabel as string | undefined);
-  expect(rows.indexOf("Connections")).toBeLessThan(rows.indexOf("Followed projects"));
   fireEvent.press(needsYou);
   fireEvent.press(screen.getByRole("button", { name: "Connections" }));
-  fireEvent.press(screen.getByRole("button", { name: "Followed projects" }));
   expect(navigation.navigate.mock.calls).toEqual([
     ["Pending", undefined, { pop: true }],
     ["Connections", undefined, { pop: true }],
-    ["FollowedProjects"],
   ]);
-  expect(screen.queryByRole("button", { name: "Manage followed projects" })).toBeNull();
+  // The inbox spans every project, so there is no project list to manage.
+  expect(screen.queryByRole("button", { name: "Followed projects" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Manage connections" })).toBeNull();
   expect(screen.queryByText("Connected")).toBeNull();
   await screen.findByRole("button", { name: "Pair notifications" });

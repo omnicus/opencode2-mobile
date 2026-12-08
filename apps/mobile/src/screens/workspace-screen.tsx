@@ -8,7 +8,6 @@ import {
   interruptOpenCodeSession,
   type LocationRef,
   listOpenCodeMessages,
-  listOpenCodeProjects,
   type OpenCodeClient,
   type SessionInfo,
   type SessionMessagesResponse,
@@ -61,8 +60,8 @@ import type { RootStackParamList } from "../navigation/root-navigation";
 import { headerSessionTitle, SessionHeaderTitle } from "../navigation/session-header-title";
 import { WorkspaceHeaderActions } from "../navigation/workspace-header-actions";
 import { useConnectionRuntime } from "../state/connection-runtime-context";
-import { type FollowedInboxRow, labelProject, locationKey } from "../state/followed-project-inbox";
 import { openCodeQueryKeys } from "../state/open-code-query-keys";
+import { type InboxRow, labelProject, locationKey } from "../state/session-inbox";
 import { recordTranscriptResidentSet } from "../state/transcript-performance";
 import { useTranscriptPreferences } from "../state/transcript-preferences";
 import { useModelFavorites } from "../state/use-model-favorites";
@@ -131,7 +130,6 @@ import {
   needsComposerDockMeasurement,
   pendingShortcutLabels,
   searchResultItems,
-  selectFollowedProject,
   sessionBranchState,
   sessionWaitingFor,
   shouldAutoFillTranscript,
@@ -204,13 +202,11 @@ export function WorkspaceScreen({ navigation }: WorkspaceProps) {
     refreshing,
     searchOpen,
     selectedDirectory,
-    selectedProjectId,
     sessionSearch,
     setActionSession,
     setRefreshing,
     setSearchOpen,
     setSelectedDirectory,
-    setSelectedProjectId,
     setSessionSearch,
     setTab,
     showAttentionNotice,
@@ -226,18 +222,11 @@ export function WorkspaceScreen({ navigation }: WorkspaceProps) {
     setTab,
     tab,
   });
-  const { defaultDirectory, defaultProjectId, projects } = useWorkspaceProjects(
-    client,
-    connectionId,
-  );
-  useFollowedProjectSelection({
+  const defaultDirectory = useDefaultDirectory(client, connectionId);
+  useDefaultLocationSelection({
     defaultDirectory,
-    defaultProjectId,
-    projects,
-    selectedProjectId,
+    selectedDirectory,
     setSelectedDirectory,
-    setSelectedProjectId,
-    workspaceSelection,
   });
   const removeAbortRef = useRef<AbortController>(null);
   const { location, locationQuery, mutationScope, requestedLocation } = useWorkspaceLocation(
@@ -286,7 +275,7 @@ export function WorkspaceScreen({ navigation }: WorkspaceProps) {
     Keyboard.dismiss();
   }
 
-  function renderRow(row: FollowedInboxRow) {
+  function renderRow(row: InboxRow) {
     return (
       <SessionRow
         branch={branches.get(locationKey(row.session.location))}
@@ -320,7 +309,7 @@ export function WorkspaceScreen({ navigation }: WorkspaceProps) {
     );
   }
 
-  function openSession(row: FollowedInboxRow) {
+  function openSession(row: InboxRow) {
     if (!connectionId) return;
     navigation.navigate("Session", {
       connectionId,
@@ -362,11 +351,9 @@ export function WorkspaceScreen({ navigation }: WorkspaceProps) {
   const emptyState = (
     <SessionEmptyState
       error={workspaceSelection.sessionsError}
-      hasLocation={workspaceSelection.followedProjectIds.length > 0}
       hasWorking={onlyWorking}
       loading={workspaceSelection.sessionsLoading}
       search={deferredSessionSearch}
-      onChooseProjects={() => navigation.navigate("FollowedProjects")}
       onRetry={() => void refresh()}
       refreshing={refreshing}
     />
@@ -389,7 +376,7 @@ export function WorkspaceScreen({ navigation }: WorkspaceProps) {
         }}
         onOpenSearch={() => setSearchOpen(true)}
         search={sessionSearch}
-        searchEditable={workspaceSelection.followedProjectIds.length > 0}
+        searchEditable
         searchOpen={searchOpen}
         showSearch={tab === "chat"}
         topInset={tablet ? 0 : insets.top}
@@ -491,7 +478,6 @@ function useWorkspaceListState(
   attentionCoverage: WorkspaceSelection["attentionCoverage"],
   runtimeStatus: ReturnType<typeof useConnectionRuntime>["status"],
 ) {
-  const [selectedProjectId, setSelectedProjectId] = useState<string>();
   const [selectedDirectory, setSelectedDirectory] = useState<string>();
   const [sessionSearch, setSessionSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -512,7 +498,6 @@ function useWorkspaceListState(
 
   useEffect(() => {
     void connectionId;
-    setSelectedProjectId(undefined);
     setSelectedDirectory(undefined);
     setSessionSearch("");
     setSearchOpen(false);
@@ -529,13 +514,11 @@ function useWorkspaceListState(
     refreshing,
     searchOpen,
     selectedDirectory,
-    selectedProjectId,
     sessionSearch,
     setActionSession,
     setRefreshing,
     setSearchOpen,
     setSelectedDirectory,
-    setSelectedProjectId,
     setSessionSearch,
     setTab,
     showAttentionNotice,
@@ -595,18 +578,7 @@ function useWorkspaceBackHandlers({
   }, [screenFocused, setTab, tab]);
 }
 
-function useWorkspaceProjects(
-  client: OpenCodeClient | undefined,
-  connectionId: string | undefined,
-) {
-  const projectsQuery = useQuery({
-    enabled: Boolean(client && connectionId),
-    queryFn: ({ signal }) => {
-      if (!client) throw new Error("CONNECTION_NOT_READY");
-      return listOpenCodeProjects(client, { signal });
-    },
-    queryKey: openCodeQueryKeys.projects(connectionId ?? "unselected"),
-  });
+function useDefaultDirectory(client: OpenCodeClient | undefined, connectionId: string | undefined) {
   const defaultLocationQuery = useQuery({
     enabled: Boolean(client && connectionId),
     queryFn: ({ signal }) => {
@@ -615,54 +587,24 @@ function useWorkspaceProjects(
     },
     queryKey: openCodeQueryKeys.defaultLocation(connectionId ?? "unselected"),
   });
-  return {
-    defaultDirectory: defaultLocationQuery.data?.directory,
-    defaultProjectId: defaultLocationQuery.data?.project.id,
-    projects: projectsQuery.data ?? [],
-  };
+  return defaultLocationQuery.data?.directory;
 }
 
-function useFollowedProjectSelection({
+// The session list selects the server's working directory, so requests there are checked even
+// before a session exists in it.
+function useDefaultLocationSelection({
   defaultDirectory,
-  defaultProjectId,
-  projects,
-  selectedProjectId,
+  selectedDirectory,
   setSelectedDirectory,
-  setSelectedProjectId,
-  workspaceSelection,
 }: {
   defaultDirectory: string | undefined;
-  defaultProjectId: string | undefined;
-  projects: ReturnType<typeof useWorkspaceProjects>["projects"];
-  selectedProjectId: string | undefined;
+  selectedDirectory: string | undefined;
   setSelectedDirectory: Dispatch<SetStateAction<string | undefined>>;
-  setSelectedProjectId: Dispatch<SetStateAction<string | undefined>>;
-  workspaceSelection: WorkspaceSelection;
 }) {
   useEffect(() => {
-    if (workspaceSelection.preferencesLoading) return;
-    if (selectedProjectId && workspaceSelection.followedProjectIds.includes(selectedProjectId)) {
-      return;
-    }
-    const project = selectFollowedProject(
-      projects,
-      workspaceSelection.followedProjectIds,
-      defaultProjectId,
-      defaultDirectory,
-    );
-    if (!project) return;
-    setSelectedProjectId(project.id);
-    setSelectedDirectory(project.directory);
-  }, [
-    defaultDirectory,
-    defaultProjectId,
-    projects,
-    selectedProjectId,
-    setSelectedDirectory,
-    setSelectedProjectId,
-    workspaceSelection.followedProjectIds,
-    workspaceSelection.preferencesLoading,
-  ]);
+    if (selectedDirectory || !defaultDirectory) return;
+    setSelectedDirectory(defaultDirectory);
+  }, [defaultDirectory, selectedDirectory, setSelectedDirectory]);
 }
 
 function useWorkspaceLocation(
@@ -872,12 +814,7 @@ function WorkspaceSecondaryTab({
   tab: WorkspaceTab;
 }) {
   if (tab === "pulls") {
-    return (
-      <PullRequestList
-        active={active}
-        onChooseProjects={() => navigation.navigate("FollowedProjects")}
-      />
-    );
+    return <PullRequestList active={active} />;
   }
   if (tab === "approvals") {
     return (
@@ -1027,7 +964,7 @@ export function SessionScreen({ navigation, route }: SessionProps) {
     sessionID,
   });
   const activeSessions = execution.activeSessions;
-  // Pending requests across followed projects, keyed by the session that asked, so a child
+  // Pending requests across the server, keyed by the session that asked, so a child
   // subagent blocked on one reads as "Needs you" from its parent.
   const subagentAttention = useMemo(
     () => requestAttention(workspaceSelection.permissions, workspaceSelection.forms),
@@ -2312,8 +2249,8 @@ function WorkingDock({
   expanded: boolean;
   maxRowsHeight: number;
   onToggle: () => void;
-  renderRow: (row: FollowedInboxRow) => ReactNode;
-  rows: readonly FollowedInboxRow[];
+  renderRow: (row: InboxRow) => ReactNode;
+  rows: readonly InboxRow[];
 }) {
   return (
     <View style={[styles.workingDock, { paddingBottom: bottomInset }]} testID="working-dock">
@@ -2389,19 +2326,15 @@ function InboxSectionHeader({
 
 function SessionEmptyState({
   error,
-  hasLocation,
   hasWorking,
   loading,
-  onChooseProjects,
   onRetry,
   refreshing,
   search,
 }: {
   error: boolean;
-  hasLocation: boolean;
   hasWorking: boolean;
   loading: boolean;
-  onChooseProjects: () => void;
   onRetry: () => void;
   refreshing: boolean;
   search: string;
@@ -2421,31 +2354,6 @@ function SessionEmptyState({
       </View>
     );
   }
-  if (!hasLocation) {
-    return (
-      <View style={styles.emptyState}>
-        <Feather accessible={false} color={palette.dim} name="folder" size={36} />
-        <Text
-          accessibilityRole="header"
-          dynamicTypeRamp={typeRamp.headline}
-          style={styles.emptyTitle}
-        >
-          No projects followed yet
-        </Text>
-        <Text dynamicTypeRamp={typeRamp.subheadline} style={styles.emptyCopy}>
-          Sessions from the projects you follow show up here. You can also start a session in any
-          project on this server.
-        </Text>
-        <Button
-          align="center"
-          label="Choose projects"
-          onPress={onChooseProjects}
-          style={styles.emptyAction}
-          variant="primary"
-        />
-      </View>
-    );
-  }
   if (search) {
     return (
       <View style={styles.emptyState}>
@@ -2458,7 +2366,7 @@ function SessionEmptyState({
           No matching sessions
         </Text>
         <Text dynamicTypeRamp={typeRamp.subheadline} style={styles.emptyCopy}>
-          Search looks through sessions in the projects you follow. Try a different word.
+          Search looks through session titles in every project on this server. Try a different word.
         </Text>
       </View>
     );

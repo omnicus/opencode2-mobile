@@ -1,7 +1,6 @@
 import { afterEach, expect, jest, test } from "@jest/globals";
-import type { ProjectListOutput } from "@opencode2-mobile/opencode-adapter";
 
-import type { FollowedInboxRow, FollowedInboxSections } from "../state/followed-project-inbox";
+import type { InboxRow, InboxSections } from "../state/session-inbox";
 import {
   attentionNoticeText,
   attentionNoticeVisible,
@@ -15,7 +14,6 @@ import {
   pendingShortcutLabels,
   projectDirectories,
   searchResultItems,
-  selectFollowedProject,
   sessionBranchState,
   sessionTimeDescription,
   sessionWaitingFor,
@@ -250,23 +248,6 @@ test("labels the pending shortcut with a capped count", () => {
   expect(pendingShortcutLabels(100).label).toBe("Needs you 99+");
 });
 
-test("selects the default followed project and its current directory", () => {
-  const projects = [project("first", "/first"), project("default", "/default")];
-  expect(selectFollowedProject(projects, ["first", "default"], "default", "/default/sub")).toEqual({
-    directory: "/default/sub",
-    id: "default",
-  });
-  expect(selectFollowedProject(projects, ["first", "default"], "default", undefined)).toEqual({
-    directory: "/default",
-    id: "default",
-  });
-  expect(selectFollowedProject(projects, ["first"], "default", "/default/sub")).toEqual({
-    directory: "/first",
-    id: "first",
-  });
-  expect(selectFollowedProject(projects, [], "default", "/default/sub")).toBeUndefined();
-});
-
 test("fills the transcript only while a measured short list follows the live edge", () => {
   const scope = "scope";
   const ready = {
@@ -363,15 +344,11 @@ test("explains unsupported transcript data separately from other load failures",
   );
 });
 
-function project(id: string, canonical: string): ProjectListOutput[number] {
-  return { canonical, id, sandboxes: [], time: { active: 1, created: 1, updated: 1 } };
-}
-
 function keys(items: readonly { key: string }[]) {
   return items.map((item) => item.key);
 }
 
-function sections(input: Partial<FollowedInboxSections>): FollowedInboxSections {
+function sections(input: Partial<InboxSections>): InboxSections {
   return {
     archived: [],
     needsYou: [],
@@ -382,7 +359,7 @@ function sections(input: Partial<FollowedInboxSections>): FollowedInboxSections 
   };
 }
 
-function row(id: string, updated: number): FollowedInboxRow {
+function row(id: string, updated: number): InboxRow {
   const item = session(id, updated);
   return {
     active: false,

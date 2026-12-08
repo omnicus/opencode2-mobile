@@ -14,7 +14,7 @@ import {
 import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 import { ProjectAvatar } from "../components/project-avatar";
 import { WorkingIndicator } from "../components/working-indicator";
-import { type FollowedInboxRow, workingSince } from "../state/followed-project-inbox";
+import { type InboxRow, workingSince } from "../state/session-inbox";
 import {
   minTouchTarget,
   palette,
@@ -46,7 +46,7 @@ export function SessionRow({
 }: SessionRowHandlers & {
   branch: string | undefined;
   largeText: boolean;
-  row: FollowedInboxRow;
+  row: InboxRow;
 }) {
   const title = row.session.title || "Untitled session";
   const archiveLabel = row.archived ? "Unarchive" : "Archive";
@@ -120,7 +120,7 @@ function SessionRowSummary({
 }: {
   branch: string | undefined;
   largeText: boolean;
-  row: FollowedInboxRow;
+  row: InboxRow;
   title: string;
 }) {
   const { fontScale } = useWindowDimensions();
@@ -193,7 +193,7 @@ function SessionRowSummary({
 
 // Waiting rows name what they wait for, working rows how long the run has taken, and finished
 // rows whether their last run was read.
-function SessionStatus({ faded, row }: { faded: TextStyle | undefined; row: FollowedInboxRow }) {
+function SessionStatus({ faded, row }: { faded: TextStyle | undefined; row: InboxRow }) {
   if (row.status === "working") return <WorkingStatus since={workingSince(row.session)} />;
   if (row.status === "ready") {
     return (
@@ -240,7 +240,7 @@ function WorkingStatus({ since }: { since: number | undefined }) {
   );
 }
 
-export function sessionAccessibilityLabel(row: FollowedInboxRow, branch: string | undefined) {
+export function sessionAccessibilityLabel(row: InboxRow, branch: string | undefined) {
   const { session } = row;
   const states = [
     row.projectLabel,

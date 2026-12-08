@@ -7,23 +7,18 @@ import type {
 export type Project = ProjectListOutput[number];
 export type DefaultLocation = Awaited<ReturnType<typeof getDefaultOpenCodeLocation>>;
 export type LocationChoice = { key: string; label: string; location: LocationRef };
-export type ProjectRow = {
-  id: string;
-  project?: Project;
-  title?: string;
-  type: "project" | "section";
-};
 export type ProjectBrowserState = "empty" | "error" | "loading" | "projects";
 export type CreateRequest = { project: Project; requested: LocationRef };
 export type CreateSessionFailure = "aborted" | "failed" | "project-changed";
 
-export function orderProjects(projects: Project[], followedProjectIds: string[]) {
-  const followedOrder = new Map(followedProjectIds.map((projectID, index) => [projectID, index]));
+// Recent projects first, most recent first, then the rest in server order.
+export function orderProjects(projects: Project[], recentProjectIds: string[]) {
+  const recentOrder = new Map(recentProjectIds.map((projectID, index) => [projectID, index]));
   return projects
     .map((project, serverIndex) => ({ project, serverIndex }))
     .sort((first, second) => {
-      const firstPosition = followedOrder.get(first.project.id);
-      const secondPosition = followedOrder.get(second.project.id);
+      const firstPosition = recentOrder.get(first.project.id);
+      const secondPosition = recentOrder.get(second.project.id);
       if (firstPosition !== undefined && secondPosition !== undefined) {
         return firstPosition - secondPosition;
       }
@@ -57,7 +52,7 @@ export function projectBrowserState({
 export function emptyProjectListCopy(searching: boolean, search: string) {
   return searching
     ? { copy: "Try a project name or path.", title: `No projects match "${search.trim()}"` }
-    : { copy: "Browse server projects to start a session.", title: "No followed projects" };
+    : { copy: "This server has no projects yet.", title: "No projects" };
 }
 
 export function createSessionFailure(caught: unknown): CreateSessionFailure {
@@ -111,54 +106,31 @@ function locationKey(location: LocationRef) {
   return `${location.directory}\u0000${location.workspaceID ?? ""}`;
 }
 
-export function projectRows(
-  projects: Project[],
-  followed: ReadonlySet<string>,
-  showOther: boolean,
-) {
-  const followedProjects = projects.filter((project) => followed.has(project.id));
-  const otherProjects = showOther ? projects.filter((project) => !followed.has(project.id)) : [];
-  const rows: ProjectRow[] = [];
-  if (followedProjects.length) {
-    rows.push({ id: "section-followed", title: "Followed projects", type: "section" });
-    rows.push(
-      ...followedProjects.map((project) => ({
-        id: `project-${project.id}`,
-        project,
-        type: "project" as const,
-      })),
-    );
-  }
-  if (otherProjects.length) {
-    rows.push({ id: "section-other", title: "Other projects", type: "section" });
-    rows.push(
-      ...otherProjects.map((project) => ({
-        id: `project-${project.id}`,
-        project,
-        type: "project" as const,
-      })),
-    );
-  }
-  return rows;
-}
-
 // The device-local draft for a session that does not exist yet. Server session IDs never take
 // this shape, so it cannot collide with a real session's draft.
 export const newSessionDraftID = "new-session";
 
-// The rows above the composer: followed projects in their saved order, with a chosen project
-// that is not followed yet shown first so the selection is always visible.
+// Recent projects shown above the composer. "All projects" reaches the rest.
+export const maxPickerProjects = 5;
+
+// The rows above the composer: the projects with the most recent inbox sessions, or the server's
+// default project when none has a session yet. A chosen project outside them shows first, so the
+// selection is always visible.
 export function pickerProjects(
   projects: Project[],
-  followedProjectIds: string[],
+  recentProjectIds: string[],
   chosenProjectID: string | undefined,
+  defaultProjectID?: string,
 ) {
-  const followed = new Set(followedProjectIds);
-  const rows = orderProjects(projects, followedProjectIds).filter((project) =>
-    followed.has(project.id),
-  );
+  const shownIDs = recentProjectIds.length
+    ? recentProjectIds.slice(0, maxPickerProjects)
+    : defaultProjectID
+      ? [defaultProjectID]
+      : [];
+  const shown = new Set(shownIDs);
+  const rows = orderProjects(projects, shownIDs).filter((project) => shown.has(project.id));
   const chosen = projects.find((project) => project.id === chosenProjectID);
-  return chosen && !followed.has(chosen.id) ? [chosen, ...rows] : rows;
+  return chosen && !shown.has(chosen.id) ? [chosen, ...rows] : rows;
 }
 
 // The project's location that matches where the user last worked, or its main directory.

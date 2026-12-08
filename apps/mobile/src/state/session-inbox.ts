@@ -7,53 +7,47 @@ import type {
   SessionInfo,
   SessionsResponse,
 } from "@opencode2-mobile/opencode-adapter";
-import {
-  getOpenCodeSession,
-  listOpenCodeProjectSessions,
-} from "@opencode2-mobile/opencode-adapter";
+import { getOpenCodeSession, listOpenCodeServerSessions } from "@opencode2-mobile/opencode-adapter";
 
-export type FollowedSessionPage = {
-  cursors: FollowedSessionPageParam;
-  failures: string[];
-  responses: Record<string, SessionsResponse>;
-};
+// One page of root sessions across every project on the server. `cursor` is null at the end.
+export type InboxSessionPage = { cursor: string | null; response: SessionsResponse };
 
-export type FollowedSessionPageParam = Record<string, string | null | undefined>;
+export type InboxSessionCursor = string | undefined;
 
 export type SessionAncestryResult = {
   failures: string[];
   sessions: Record<string, SessionInfo>;
 };
 
-export type FollowedInboxSection = "archived" | "needs-you" | "recent" | "working";
+export type InboxSection = "archived" | "needs-you" | "recent" | "working";
 
 // The state a person acts on, as in the OpenCode desktop inbox: a pending permission or
 // question, a running session, an unread finished run, or a read one.
-export type FollowedInboxStatus = "approval" | "done" | "failed" | "input" | "ready" | "working";
+export type InboxStatus = "approval" | "done" | "failed" | "input" | "ready" | "working";
 
 // Child sessions never get their own row. Their activity marks the root as working, and their
 // requests make the root row open the owning child.
-export type FollowedInboxRow = {
+export type InboxRow = {
   active: boolean;
   archived: boolean;
   attentionCount: number;
   attentionOwnerSessionID?: string;
   projectIcon?: NonNullable<ProjectListOutput[number]["icon"]>;
   projectLabel: string;
-  section: FollowedInboxSection;
+  section: InboxSection;
   session: SessionInfo;
-  status: FollowedInboxStatus;
+  status: InboxStatus;
   targetLocation: LocationRef;
   targetSessionID: string;
   worktreeLabel?: string;
 };
 
-export type FollowedInboxSections = {
-  archived: FollowedInboxRow[];
-  needsYou: FollowedInboxRow[];
-  recent: FollowedInboxRow[];
+export type InboxSections = {
+  archived: InboxRow[];
+  needsYou: InboxRow[];
+  recent: InboxRow[];
   unmatchedSessionIDs: string[];
-  working: FollowedInboxRow[];
+  working: InboxRow[];
 };
 
 // `time.idle` can land a few milliseconds after `time.updated`, so paging toward the inbox start
@@ -61,85 +55,63 @@ export type FollowedInboxSections = {
 const recentPagingMarginMs = 60_000;
 const maxRecentPages = 4;
 
-export async function fetchFollowedSessionPage(
+// Root sessions across the whole server, newest update first, as the OpenCode desktop inbox
+// lists them. No project scoping: every project's sessions share one list and one cursor.
+export async function fetchInboxSessionPage(
   client: OpenCodeClient,
-  projectIDs: readonly string[],
-  pageParam: FollowedSessionPageParam,
+  pageParam: InboxSessionCursor,
   options: {
     archived?: boolean;
     limit: number;
     search?: string;
     signal?: AbortSignal;
-    // Keep paging each project while its sessions may have finished after this time. Lists are
-    // newest-updated first, and a session's last update is never before its last finished run.
+    // Keep paging while sessions may have finished after this time. Lists are newest-updated
+    // first, and a session's last update is never before its last finished run.
     until?: number;
   },
-) {
-  const requestedProjectIDs = projectIDs.filter((projectID) => pageParam[projectID] !== null);
-  const settled = await Promise.allSettled(
-    requestedProjectIDs.map(async (projectID) => {
-      let cursor = pageParam[projectID];
-      let response: SessionsResponse | undefined;
-      for (let page = 0; page < (options.until === undefined ? 1 : maxRecentPages); page += 1) {
-        const next = await listOpenCodeProjectSessions(
-          client,
-          projectID,
-          {
-            ...(options.archived ? { archived: true } : {}),
-            ...(cursor ? { cursor } : {}),
-            limit: options.limit,
-            order: "desc",
-            parentID: null,
-            ...(options.search ? { search: options.search } : {}),
-          },
-          options.signal ? { signal: options.signal } : undefined,
-        );
-        response = response
-          ? { cursor: next.cursor, data: [...response.data, ...next.data] }
-          : next;
-        cursor = next.cursor.next ?? null;
-        const oldest = next.data.at(-1)?.time.updated;
-        if (
-          !cursor ||
-          options.until === undefined ||
-          oldest === undefined ||
-          oldest < options.until - recentPagingMarginMs
-        ) {
-          break;
-        }
-      }
-      if (!response) throw new Error("SESSION_PAGE_MISSING");
-      return response;
-    }),
-  );
-  const page: FollowedSessionPage = { cursors: {}, failures: [], responses: {} };
-  for (const [index, result] of settled.entries()) {
-    const projectID = requestedProjectIDs[index];
-    if (!projectID) continue;
-    if (result.status === "fulfilled") {
-      page.responses[projectID] = result.value;
-      page.cursors[projectID] = result.value.cursor.next ?? null;
-    } else {
-      page.failures.push(projectID);
-      page.cursors[projectID] = pageParam[projectID];
+): Promise<InboxSessionPage> {
+  let cursor = pageParam;
+  let response: SessionsResponse | undefined;
+  for (let page = 0; page < (options.until === undefined ? 1 : maxRecentPages); page += 1) {
+    const next = await listOpenCodeServerSessions(
+      client,
+      {
+        ...(options.archived === undefined ? {} : { archived: options.archived }),
+        ...(cursor ? { cursor } : {}),
+        limit: options.limit,
+        order: "desc",
+        parentID: null,
+        ...(options.search ? { search: options.search } : {}),
+      },
+      options.signal ? { signal: options.signal } : undefined,
+    );
+    response = response ? { cursor: next.cursor, data: [...response.data, ...next.data] } : next;
+    cursor = next.cursor.next ?? undefined;
+    const oldest = next.data.at(-1)?.time.updated;
+    if (
+      !cursor ||
+      options.until === undefined ||
+      oldest === undefined ||
+      oldest < options.until - recentPagingMarginMs
+    ) {
+      break;
     }
   }
-  return page;
+  if (!response) throw new Error("SESSION_PAGE_MISSING");
+  return { cursor: response.cursor.next ?? null, response };
 }
 
-export function nextFollowedSessionPageParam(page: FollowedSessionPage) {
-  return Object.values(page.cursors).some((cursor) => cursor !== null) ? page.cursors : undefined;
+export function nextInboxSessionCursor(page: InboxSessionPage) {
+  return page.cursor ?? undefined;
 }
 
-export function flattenFollowedSessionPages(pages: readonly FollowedSessionPage[] | undefined) {
+export function flattenInboxSessionPages(pages: readonly InboxSessionPage[] | undefined) {
   const sessions = new Map<string, SessionInfo>();
   for (const page of pages ?? []) {
-    for (const response of Object.values(page.responses)) {
-      for (const session of response.data) {
-        const current = sessions.get(session.id);
-        if (!current || session.time.updated > current.time.updated)
-          sessions.set(session.id, session);
-      }
+    for (const session of page.response.data) {
+      const current = sessions.get(session.id);
+      if (!current || session.time.updated > current.time.updated)
+        sessions.set(session.id, session);
     }
   }
   return [...sessions.values()].sort(compareSessions);
@@ -147,39 +119,32 @@ export function flattenFollowedSessionPages(pages: readonly FollowedSessionPage[
 
 // Sets a session's archive time in cached pages so its row changes section before the lists
 // refetch. `undefined` unarchives it.
-export function setFollowedSessionArchived(
-  page: FollowedSessionPage,
+export function setPageSessionArchived(
+  page: InboxSessionPage,
   sessionID: string,
   archivedAt: number | undefined,
-): FollowedSessionPage {
+): InboxSessionPage {
   let changed = false;
-  const responses = Object.fromEntries(
-    Object.entries(page.responses).map(([projectID, response]) => [
-      projectID,
-      {
-        ...response,
-        data: response.data.map((session) => {
-          if (session.id !== sessionID) return session;
-          changed = true;
-          const { archived: _archived, ...time } = session.time;
-          return {
-            ...session,
-            time: archivedAt === undefined ? time : { ...time, archived: archivedAt },
-          };
-        }),
-      },
-    ]),
-  );
-  return changed ? { ...page, responses } : page;
+  const data = page.response.data.map((session) => {
+    if (session.id !== sessionID) return session;
+    changed = true;
+    const { archived: _archived, ...time } = session.time;
+    return {
+      ...session,
+      time: archivedAt === undefined ? time : { ...time, archived: archivedAt },
+    };
+  });
+  return changed ? { ...page, response: { ...page.response, data } } : page;
 }
 
-export function failedFollowedSessionProjects(pages: readonly FollowedSessionPage[] | undefined) {
-  const failures = new Set<string>();
-  for (const page of pages ?? []) {
-    for (const projectID of page.failures) failures.add(projectID);
-    for (const projectID of Object.keys(page.responses)) failures.delete(projectID);
+// Projects that own a listed session, most recently updated first. New session and the PR tab
+// offer these, so neither needs a device-local project list.
+export function recentProjectIDs(sessions: readonly SessionInfo[]) {
+  const projectIDs = new Set<string>();
+  for (const session of [...sessions].sort(compareSessions)) {
+    if (session.time.archived === undefined) projectIDs.add(session.projectID);
   }
-  return [...failures];
+  return [...projectIDs];
 }
 
 export async function loadSessionAncestries(
@@ -217,7 +182,7 @@ export async function loadSessionAncestries(
 // last run finished, or that were created with no finished run, at or after `recentSince`;
 // "all" lists every finished root (search).
 // A root's own `time.archived` decides between Recent and Archived.
-export function buildFollowedInboxSections(input: {
+export function buildInboxSections(input: {
   activeSessionIDs: readonly string[];
   ancestrySessions: Record<string, SessionInfo>;
   forms: readonly FormInfo[];
@@ -241,7 +206,7 @@ export function buildFollowedInboxSections(input: {
     projects: new Map(input.projects.map((project) => [project.id, project])),
     sessions,
   };
-  const sections: FollowedInboxSections = {
+  const sections: InboxSections = {
     archived: [],
     needsYou: [],
     recent: [],
@@ -266,10 +231,7 @@ type InboxRowContext = {
   sessions: ReadonlyMap<string, SessionInfo>;
 };
 
-const sectionKeys = new Map<
-  FollowedInboxSection,
-  keyof Omit<FollowedInboxSections, "unmatchedSessionIDs">
->([
+const sectionKeys = new Map<InboxSection, keyof Omit<InboxSections, "unmatchedSessionIDs">>([
   ["archived", "archived"],
   ["needs-you", "needsYou"],
   ["recent", "recent"],
@@ -351,7 +313,7 @@ function inboxRowSessions(rootSessions: readonly SessionInfo[], context: InboxRo
   return [...rowSessions.values()].sort(compareSessions);
 }
 
-function buildInboxRow(session: SessionInfo, context: InboxRowContext): FollowedInboxRow {
+function buildInboxRow(session: SessionInfo, context: InboxRowContext): InboxRow {
   const attention = context.attentionByRoot.get(session.id) ?? [];
   const active = (context.activeByRoot.get(session.id)?.size ?? 0) > 0;
   const ownerSessionID = attention[0]?.sessionID;
@@ -381,7 +343,7 @@ function inboxStatus(
   session: SessionInfo,
   attention: readonly InboxInteraction[],
   active: boolean,
-): FollowedInboxStatus {
+): InboxStatus {
   if (attention.some((request) => request.kind === "permission")) return "approval";
   if (attention.length > 0) return "input";
   if (active) return "working";
@@ -393,13 +355,13 @@ function inboxSection(
   attention: readonly InboxInteraction[],
   active: boolean,
   archived: boolean,
-): FollowedInboxSection {
+): InboxSection {
   if (attention.length > 0) return "needs-you";
   if (active) return "working";
   return archived ? "archived" : "recent";
 }
 
-function isOutsideRecentWindow(row: FollowedInboxRow, recentSince: number | "all" | undefined) {
+function isOutsideRecentWindow(row: InboxRow, recentSince: number | "all" | undefined) {
   if (row.section !== "recent" && row.section !== "archived") return false;
   if (recentSince === "all") return false;
   return recentSince === undefined || finishedOrCreated(row.session) < recentSince;
@@ -412,10 +374,7 @@ function finishedOrCreated(session: SessionInfo) {
 }
 
 // Search keeps finished rows in update order.
-function sortInboxSections(
-  sections: FollowedInboxSections,
-  recentSince: number | "all" | undefined,
-) {
+function sortInboxSections(sections: InboxSections, recentSince: number | "all" | undefined) {
   sections.working.sort(compareWorking);
   if (recentSince === "all") return;
   sections.recent.sort(compareFinished);
@@ -438,7 +397,7 @@ export function workingSince(session: SessionInfo) {
 
 // Earliest run start first, so a session that starts working joins the end and rows do not move
 // while they stream. Runs with no known start go last.
-function compareWorking(first: FollowedInboxRow, second: FollowedInboxRow) {
+function compareWorking(first: InboxRow, second: InboxRow) {
   const start =
     (workingSince(first.session) ?? Number.POSITIVE_INFINITY) -
     (workingSince(second.session) ?? Number.POSITIVE_INFINITY);
@@ -446,7 +405,7 @@ function compareWorking(first: FollowedInboxRow, second: FollowedInboxRow) {
 }
 
 // The most recently finished or created session first.
-function compareFinished(first: FollowedInboxRow, second: FollowedInboxRow) {
+function compareFinished(first: InboxRow, second: InboxRow) {
   return (
     finishedOrCreated(second.session) - finishedOrCreated(first.session) ||
     first.session.id.localeCompare(second.session.id)
@@ -455,15 +414,12 @@ function compareFinished(first: FollowedInboxRow, second: FollowedInboxRow) {
 
 // Needs you rows keep their order while their family streams. Working, Recent, and Archived
 // already sort by values that only change when a run starts or ends.
-export function stabilizeFollowedInboxSections(
-  next: FollowedInboxSections,
-  previous: FollowedInboxSections | undefined,
-) {
+export function stabilizeInboxSections(next: InboxSections, previous: InboxSections | undefined) {
   if (!previous) return next;
   return {
     ...next,
     needsYou: preserveSectionOrder(next.needsYou, previous.needsYou),
-  } satisfies FollowedInboxSections;
+  } satisfies InboxSections;
 }
 
 export function uniqueLocations(locations: readonly LocationRef[]) {
@@ -514,7 +470,7 @@ function compareSessions(first: SessionInfo, second: SessionInfo) {
   return second.time.updated - first.time.updated || first.id.localeCompare(second.id);
 }
 
-function preserveSectionOrder(next: FollowedInboxRow[], previous: FollowedInboxRow[]) {
+function preserveSectionOrder(next: InboxRow[], previous: InboxRow[]) {
   const nextByID = new Map(next.map((row) => [row.session.id, row]));
   const stable = previous.flatMap((row) => {
     const current = nextByID.get(row.session.id);

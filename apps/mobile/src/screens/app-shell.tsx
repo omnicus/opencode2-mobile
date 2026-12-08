@@ -55,8 +55,8 @@ import type { RootStackParamList } from "../navigation/root-navigation";
 import { useAppLock } from "../security/app-lock-context";
 import { useConnectionRuntime } from "../state/connection-runtime-context";
 import type { ConnectionTransportStatus } from "../state/connection-transport-coordinator";
-import type { FollowedInboxRow } from "../state/followed-project-inbox";
-import type { AttentionCoverage } from "../state/followed-projects-model";
+import type { InboxRow } from "../state/session-inbox";
+import type { AttentionCoverage } from "../state/session-inbox-model";
 import { useTranscriptPreferences } from "../state/transcript-preferences";
 import { useWorkspaceSelection } from "../state/workspace-selection-context";
 import {
@@ -112,7 +112,7 @@ type SessionTabs = {
   active: "session" | "changes";
   onSelect: (tab: "session" | "changes") => void;
 };
-type PendingDestination = "Connections" | "FollowedProjects";
+type PendingDestination = "Connections";
 type ConnectionPresentation = ReturnType<typeof getConnectionPresentation>;
 type WorkspaceSelection = ReturnType<typeof useWorkspaceSelection>;
 type LocationFailure = AttentionCoverage["failedLocations"][number];
@@ -143,7 +143,8 @@ export function PendingInteractionsScreen({ navigation }: ScreenProps<"Pending">
   );
 }
 
-// Requests from followed projects. Shared by the Needs you screen and the phone Approvals tab.
+// Requests from sessions on the selected server. Shared by the Needs you screen and the phone
+// Approvals tab.
 export function PendingInteractions({
   bottomInset = 0,
   heading,
@@ -187,7 +188,7 @@ export function PendingInteractions({
               Requests that need you
             </Text>
             <Text dynamicTypeRamp={typeRamp.subheadline} style={styles.lede}>
-              Approvals and forms from followed projects appear here.
+              Approvals and forms from sessions on this server appear here.
             </Text>
           </View>
         ) : null}
@@ -204,10 +205,6 @@ export function PendingInteractions({
       <UnavailableLocationsSheet
         failedLocations={failedLocations}
         onClose={() => setShowLocations(false)}
-        onManage={() => {
-          setShowLocations(false);
-          onNavigate("FollowedProjects");
-        }}
         visible={showLocations}
       />
     </>
@@ -231,41 +228,9 @@ function PendingContent({
   runtime: ReturnType<typeof useConnectionRuntime>;
   selection: WorkspaceSelection;
 }) {
-  if (selection.preferencesLoading) {
-    return (
-      <PendingLoadingCard label="Loading followed projects" title="Loading followed projects" />
-    );
-  }
-  if (selection.followedProjectIds.length === 0) {
-    // The same empty state as the Chat and PRs tabs, so switching tabs does not jump.
-    return (
-      <View style={styles.emptyState}>
-        <Feather accessible={false} color={palette.dim} name="folder" size={36} />
-        <Text
-          accessibilityRole="header"
-          dynamicTypeRamp={typeRamp.headline}
-          style={styles.emptyTitle}
-        >
-          No projects followed yet
-        </Text>
-        <Text dynamicTypeRamp={typeRamp.subheadline} style={styles.emptyCopy}>
-          Follow a project to see requests that need you here.
-        </Text>
-        <Button
-          align="center"
-          label="Choose projects"
-          onPress={() => onNavigate("FollowedProjects")}
-          variant="primary"
-        />
-      </View>
-    );
-  }
   if (selection.interactionsLoading && selection.pendingCount === 0) {
     return (
-      <PendingLoadingCard
-        label="Checking for requests"
-        title="Checking followed projects for requests"
-      />
+      <PendingLoadingCard label="Checking for requests" title="Checking sessions for requests" />
     );
   }
   if (selection.interactionsError && selection.pendingCount === 0) {
@@ -284,7 +249,7 @@ function PendingContent({
   const owners =
     selection.permissions.length > 0 || selection.forms.length > 0
       ? requestOwners(selection.inbox)
-      : new Map<string, FollowedInboxRow>();
+      : new Map<string, InboxRow>();
   return (
     <>
       {selection.interactionsError ? (
@@ -325,7 +290,7 @@ function PendingContent({
 // Requests pool across projects, so each names the project and session that asked. A request
 // whose session is not in the inbox shows no owner rather than a guess.
 function requestOwners(inbox: WorkspaceSelection["inbox"]) {
-  const owners = new Map<string, FollowedInboxRow>();
+  const owners = new Map<string, InboxRow>();
   for (const row of [...inbox.needsYou, ...inbox.working, ...inbox.recent, ...inbox.archived]) {
     for (const id of [row.attentionOwnerSessionID, row.targetSessionID, row.session.id]) {
       if (id && !owners.has(id)) owners.set(id, row);
@@ -334,7 +299,7 @@ function requestOwners(inbox: WorkspaceSelection["inbox"]) {
   return owners;
 }
 
-function RequestOwner({ row }: { row: FollowedInboxRow | undefined }) {
+function RequestOwner({ row }: { row: InboxRow | undefined }) {
   const { fontScale } = useWindowDimensions();
   if (!row) return null;
   const title = row.session.title || "Untitled session";
@@ -476,12 +441,10 @@ function PendingSummary({ count, coverage }: { count: number; coverage: Attentio
 function UnavailableLocationsSheet({
   failedLocations,
   onClose,
-  onManage,
   visible,
 }: {
   failedLocations: LocationFailure[];
   onClose: () => void;
-  onManage: () => void;
   visible: boolean;
 }) {
   return (
@@ -506,11 +469,9 @@ function UnavailableLocationsSheet({
       ) : (
         <Text dynamicTypeRamp={typeRamp.subheadline} style={styles.cardCopy}>
           Check these directories on the server. Restore a moved or removed worktree if you still
-          need it, then retry. If a whole project is retired, unfollow it on this device.
-          Unfollowing does not delete its sessions.
+          need it, then retry.
         </Text>
       )}
-      <ActionButton label="Manage followed projects" onPress={onManage} secondary />
     </ModalSheet>
   );
 }
@@ -569,7 +530,6 @@ export function SettingsScreen({ navigation }: ScreenProps<"Settings">) {
           connectionName={selected?.name}
           coverage={selection.attentionCoverage}
           navigate={navigate}
-          onFollowedProjects={() => navigation.navigate("FollowedProjects")}
           pendingCount={selection.pendingCount}
         />
 
@@ -612,13 +572,11 @@ function WorkspaceSettings({
   connectionName,
   coverage,
   navigate,
-  onFollowedProjects,
   pendingCount,
 }: {
   connectionName: string | undefined;
   coverage: AttentionCoverage;
   navigate: (section: Section) => void;
-  onFollowedProjects: () => void;
   pendingCount: number;
 }) {
   // Needs you is a destination, not a preference, but the Settings gear carries the attention
@@ -637,22 +595,14 @@ function WorkspaceSettings({
           tint="amber"
         />
       </SettingsGroup>
-      {/* Followed projects belong to the selected connection, so the connection comes first. */}
-      <SettingsGroup title="Server and projects">
+      <SettingsGroup title="Server">
         <MenuRow
           icon="server"
           label="Connections"
+          last
           onPress={() => navigate("Connections")}
           tint="green"
           value={connectionName ?? "No connection selected"}
-        />
-        <MenuRow
-          description="Choose projects shown in Sessions and Needs you"
-          icon="folder"
-          label="Followed projects"
-          last
-          onPress={onFollowedProjects}
-          tint="blue"
         />
       </SettingsGroup>
     </>

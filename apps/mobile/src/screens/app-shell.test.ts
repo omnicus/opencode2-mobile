@@ -297,7 +297,6 @@ test("allows a permission owned by a background child session from Pending", () 
     },
     blockedSessionIds: new Set(["ses_child"]),
     forms: [],
-    followedProjectIds: ["project-1"],
     // The parent row owns the child's request, so the card names the parent's project and title.
     inbox: {
       archived: [],
@@ -325,7 +324,6 @@ test("allows a permission owned by a background child session from Pending", () 
       },
     ],
     replyPermission,
-    preferencesLoading: false,
     setLocation: jest.fn(),
   } as never);
 
@@ -343,7 +341,7 @@ test("allows a permission owned by a background child session from Pending", () 
   view.unmount();
 });
 
-test("summarizes an empty queue and routes unfollowed users to project selection", () => {
+test("summarizes an empty queue", () => {
   const navigate = jest.fn();
   const selection = {
     attentionCoverage: {
@@ -353,13 +351,11 @@ test("summarizes an empty queue and routes unfollowed users to project selection
       knownLocationCount: 2,
       reconciledLocationCount: 2,
     },
-    followedProjectIds: ["project-1"],
     forms: [],
     interactionsError: false,
     interactionsLoading: false,
     pendingCount: 0,
     permissions: [],
-    preferencesLoading: false,
   };
   jest.mocked(useConnections).mockReturnValue({
     profiles: [{ id: "connection-1", name: "Test server" }],
@@ -375,16 +371,8 @@ test("summarizes an empty queue and routes unfollowed users to project selection
   const view = render(element());
   expect(screen.getByText("Nothing needs you")).toHaveStyle(typography.headline);
   expect(screen.getByText("Checked 2 locations.")).toBeOnTheScreen();
-
-  jest
-    .mocked(useWorkspaceSelection)
-    .mockReturnValue({ ...selection, followedProjectIds: [] } as never);
-  view.rerender(element());
-  expect(
-    screen.getByText("Follow a project to see requests that need you here."),
-  ).toBeOnTheScreen();
-  fireEvent.press(screen.getByRole("button", { name: "Choose projects" }));
-  expect(navigate).toHaveBeenCalledWith("FollowedProjects");
+  // Every project on the server counts, so there is no project to choose first.
+  expect(screen.queryByRole("button", { name: "Choose projects" })).toBeNull();
   view.unmount();
 });
 
@@ -424,13 +412,11 @@ test.each([0, 1])(
         knownLocationCount: 7,
         reconciledLocationCount: 6,
       },
-      followedProjectIds: ["project-1"],
       forms: [],
       interactionsError: true,
       interactionsLoading: false,
       pendingCount,
       permissions: [],
-      preferencesLoading: false,
       refetch,
     } as never);
 
@@ -692,24 +678,16 @@ test("shows loading states before requests are known", () => {
     .mockReturnValue({ reconnectAttempt: 0, status: "connected" } as never);
   const selection = {
     attentionCoverage: { completeness: "complete", knownLocationCount: 0 },
-    followedProjectIds: ["project-1"],
     interactionsLoading: true,
     pendingCount: 0,
-    preferencesLoading: true,
   };
   jest.mocked(useWorkspaceSelection).mockReturnValue(selection as never);
   const element = () =>
     createElement(PendingInteractionsScreen, { navigation: { navigate: jest.fn() } } as never);
 
   const view = render(element());
-  expect(screen.getByLabelText("Loading followed projects")).toBeOnTheScreen();
-  expect(screen.getByText("Loading followed projects")).toBeOnTheScreen();
-  jest
-    .mocked(useWorkspaceSelection)
-    .mockReturnValue({ ...selection, preferencesLoading: false } as never);
-  view.rerender(element());
   expect(screen.getByLabelText("Checking for requests")).toBeOnTheScreen();
-  expect(screen.getByText("Checking followed projects for requests")).toBeOnTheScreen();
+  expect(screen.getByText("Checking sessions for requests")).toBeOnTheScreen();
   view.unmount();
 });
 
@@ -748,13 +726,11 @@ test("reports a total request check failure while disconnected", () => {
       knownLocationCount: 2,
       reconciledLocationCount: 0,
     },
-    followedProjectIds: ["project-1"],
     forms: [],
     interactionsError: true,
     interactionsLoading: false,
     pendingCount: 0,
     permissions: [],
-    preferencesLoading: false,
     refetch: jest.fn(async () => undefined),
   } as never);
 
@@ -780,9 +756,7 @@ test("reports a total request check failure while disconnected", () => {
   expect(screen.getByText("Could not check: permissions.")).toBeOnTheScreen();
   expect(screen.queryByText(/may have been moved or removed/)).toBeNull();
   expect(screen.getByText(/Check these directories on the server/)).toBeOnTheScreen();
-  fireEvent.press(screen.getByRole("button", { name: "Manage followed projects" }));
-  expect(navigate).toHaveBeenCalledWith("FollowedProjects");
-  expect(screen.queryByText("Project root")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Manage followed projects" })).toBeNull();
   view.unmount();
 });
 
@@ -802,13 +776,11 @@ test("offers only a retry when failed locations are not known", () => {
       knownLocationCount: 2,
       reconciledLocationCount: 1,
     },
-    followedProjectIds: ["project-1"],
     forms: [],
     interactionsError: true,
     interactionsLoading: false,
     pendingCount: 0,
     permissions: [],
-    preferencesLoading: false,
     refetch: jest.fn(async () => undefined),
   };
   jest.mocked(useWorkspaceSelection).mockReturnValue(selection as never);
@@ -860,7 +832,6 @@ test("lists failed checks from a worktree and pads the phone Approvals tab", () 
       knownLocationCount: 3,
       reconciledLocationCount: 2,
     },
-    followedProjectIds: ["project-1"],
     formLocations: new Map(),
     forms: [{ id: "form-1" }],
     inbox: { archived: [], needsYou: [], recent: [], working: [] },
@@ -868,7 +839,6 @@ test("lists failed checks from a worktree and pads the phone Approvals tab", () 
     interactionsLoading: false,
     pendingCount: 1,
     permissions: [],
-    preferencesLoading: false,
     refetch: jest.fn(async () => undefined),
   } as never);
 
@@ -907,13 +877,11 @@ test("keeps known requests while checking and empties the sheet once checks reco
       knownLocationCount: 2,
       reconciledLocationCount: 1,
     },
-    followedProjectIds: ["project-1"],
     forms: [],
     interactionsError: true,
     interactionsLoading: true,
     pendingCount: 2,
     permissions: [],
-    preferencesLoading: false,
     refetch: jest.fn(async () => undefined),
   };
   jest.mocked(useWorkspaceSelection).mockReturnValue(selection as never);
@@ -922,7 +890,7 @@ test("keeps known requests while checking and empties the sheet once checks reco
 
   const view = render(element());
   expect(screen.getByText("At least 2 requests")).toBeOnTheScreen();
-  expect(screen.queryByText("Checking followed projects for requests")).toBeNull();
+  expect(screen.queryByText("Checking sessions for requests")).toBeNull();
   fireEvent.press(screen.getByRole("button", { name: "Review locations" }));
   expect(screen.getByText("Project root")).toBeOnTheScreen();
 

@@ -12,6 +12,30 @@ the fail-closed database backup-exclusion startup guard. Statements marked
 pending in older dated entries describe the status at the time of that probe;
 later entries supersede them.
 
+## 2026-12-08: server-wide session inbox, device reported working
+
+The inbox now lists root sessions from every project on the server, as the
+OpenCode desktop Inbox does, through one `GET /api/session` with
+`parentID=null`, `archived=false`, and no project or directory filter. It also
+lists the newest 50 archived roots on the server. Followed projects are gone,
+and schema version 19 drops their tables. Permissions and forms are still
+listed per exact location, because the server has no list across locations. The
+app checks only where listed or running sessions live, where events reported a
+request, and the selected location. It never checks every project root and
+worktree, because each check initializes its location on the server.
+
+The full lint, typecheck, test, and build sequence passed, including 1595 mobile
+tests and both Hermes exports, and Expo Doctor passed 18 of 18 checks. Both
+native fingerprints and runtime matched the installed 0.1.6 preview builds under
+the preview EAS environment. Local EAS Update publication to preview then
+succeeded for iOS and Android. That bundle was built against client 2.4.2,
+before the branch moved onto the 2.4.6 client. The user then reported that the
+update works on a device. The report did not name the platform or list the
+individual checks. Still unverified: Android, if the report was from an iPhone,
+and an approval from a session that blocks outside the listed pages while the
+app is disconnected. That case shows once the session lists again or an event
+reports it, as on desktop.
+
 ## 2026-11-28: server 2.4 pairing links, iPhone verified
 
 OpenCode 2.4 changed `opencode pair` and the built-in pairing QR. The QR now

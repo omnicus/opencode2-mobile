@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react-native";
 import type { SQLiteDatabase } from "expo-sqlite";
 
 import type { SessionInboxPreferences } from "../storage/session-inbox-repository";
-import { useSessionInboxPreferences } from "./followed-projects-preferences";
+import { useSessionInboxPreferences } from "./session-inbox-preferences";
 
 const mockStartSessionInbox = jest.fn<(...args: unknown[]) => Promise<SessionInboxPreferences>>();
 const mockWriteInboxSectionExpanded = jest.fn<(...args: unknown[]) => Promise<void>>();

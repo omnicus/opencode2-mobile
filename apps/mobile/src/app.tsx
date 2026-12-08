@@ -14,8 +14,8 @@ import { NotificationRoutingProvider } from "./notifications/notification-routin
 import { RootErrorBoundary } from "./root-error-boundary";
 import { AppLockProvider } from "./security/app-lock-context";
 import { ConnectionRuntimeProvider } from "./state/connection-runtime-context";
-import { FollowedProjectsProvider } from "./state/followed-projects-context";
 import { TranscriptPreferencesProvider } from "./state/transcript-preferences";
+import { WorkspaceSelectionProvider } from "./state/workspace-selection-context";
 import { migrateMobileDatabase, mobileDatabaseName } from "./storage/database";
 import { palette } from "./theme";
 import { AppUpdateBanner, AppUpdatesProvider } from "./updates/app-updates";
@@ -60,7 +60,7 @@ export default function App() {
           <QueryClientProvider client={queryClient}>
             <ConnectionsProvider>
               <ConnectionRuntimeProvider>
-                <FollowedProjectsProvider>
+                <WorkspaceSelectionProvider>
                   <NotificationRoutingProvider>
                     <NavigationContainer ref={rootNavigationRef} theme={navigationTheme}>
                       <View style={styles.appRoot}>
@@ -71,7 +71,7 @@ export default function App() {
                       </View>
                     </NavigationContainer>
                   </NotificationRoutingProvider>
-                </FollowedProjectsProvider>
+                </WorkspaceSelectionProvider>
               </ConnectionRuntimeProvider>
             </ConnectionsProvider>
           </QueryClientProvider>

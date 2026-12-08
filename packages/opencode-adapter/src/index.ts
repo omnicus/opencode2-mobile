@@ -165,7 +165,7 @@ type LocationSessionListInput = Omit<
   SessionListInput,
   "directory" | "project" | "subpath" | "workspace"
 >;
-type ProjectSessionListInput = Omit<
+type ServerSessionListInput = Omit<
   SessionListInput,
   "directory" | "project" | "subpath" | "workspace"
 >;
@@ -791,18 +791,14 @@ export async function listOpenCodeSessions(
   return response;
 }
 
-export async function listOpenCodeProjectSessions(
+// Sessions across every project on the server, as the OpenCode desktop inbox lists them.
+export async function listOpenCodeServerSessions(
   client: OpenCodeClient,
-  projectID: string,
-  input: ProjectSessionListInput = {},
+  input: ServerSessionListInput = {},
   options?: OpenCodeRequestOptions,
 ) {
-  if (!projectID.trim()) throw new Error("PROJECT_REQUIRED");
-  const response = await client.session.list({ ...input, project: projectID }, options);
+  const response = await client.session.list(input, options);
   validateSessionsResponse(response);
-  if (!response.data.every((session) => session.projectID === projectID)) {
-    throw new Error("MALFORMED_PROJECT_SESSION_LIST");
-  }
   if (
     input.parentID !== undefined &&
     !response.data.every((session) =>

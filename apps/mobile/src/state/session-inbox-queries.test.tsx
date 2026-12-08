@@ -3,9 +3,8 @@ import type { OpenCodeClient } from "@opencode2-mobile/opencode-adapter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 import type { ReactNode } from "react";
-
-import { usePermissionReply } from "./followed-projects-queries";
 import { openCodeQueryKeys } from "./open-code-query-keys";
+import { usePermissionReply } from "./session-inbox-queries";
 
 const mockReplyPermission = jest.fn<(...args: unknown[]) => Promise<void>>();
 jest.mock("@opencode2-mobile/opencode-adapter", () => ({
