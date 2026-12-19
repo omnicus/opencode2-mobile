@@ -23,7 +23,7 @@ import {
 
 import { ensurePromiseWithResolvers } from "./promise-with-resolvers";
 
-export const openCodeClientContractVersion = "2.6.4";
+export const openCodeClientContractVersion = "2.6.5";
 
 export type OpenCodeClientOptions = {
   authorization?: string;
