@@ -95,9 +95,8 @@ OpenCode.
 }
 ```
 
-The package is pinned to `@opencode/plugin@2.2.5`, matching OpenCode `2.2.5`.
-The old beta SDK is incompatible with this server's bundled Effect runtime and
-fails during import, before plugin setup. It subscribes to
+The package is pinned to `@opencode/plugin@2.6.6`, matching OpenCode `2.6.6`.
+The server plugin subscribes to
 `permission.asked`, `permission.replied`, `form.created`, `form.replied`,
 `form.cancelled`, and `session.execution.succeeded`. It converts permission
 actions to a finite category before storing a sanitized retry queue in plugin
@@ -125,19 +124,18 @@ For controls in a locally installed OpenCode TUI, add the compiled plugin direct
 }
 ```
 
-OpenCode Desktop reads plugins only from `opencode.json`, so the server entry
-above also gives it controls. The Desktop part needs no extra configuration.
+OpenCode Desktop discovers the GUI through the same `opencode.json` entry.
+Enable **Mobile notifications** when Desktop asks for `server-rpc` access.
+Desktop may ask again when the plugin files change.
 
-The local source package directory has no root `index.js` and is not a valid
-plugin entry. Configure the compiled `dist` directory, which contains
-`index.js`, `tui.js`, and the Desktop bundle `gui-experimental.cjs`. Rebuild
-after changes, restart the OpenCode service for server-plugin changes, and
-reopen the TUI for TUI-plugin changes. Desktop reloads the plugin's Desktop part
-after each rebuild.
+Configure the compiled `dist` directory. It contains `index.js`, `tui.js`,
+and the Psychoscript manifest `plugin.toml` with its entry point `init.ts`.
+Run `pnpm notifications:build` after changes. Desktop offers **Reload** in
+**Settings > Extensions > Plugins**. Reopen the TUI for TUI changes.
 
 After rebuilding and reloading the server plugin, run `pnpm notifications:smoke`
-from this checkout to verify that the configured plugin is active in the live
-OpenCode server. This opt-in check requires the plugin configuration and broker
+from this checkout to verify that the configured plugin is active and the live
+server serves the Desktop files. This opt-in check requires the plugin configuration and broker
 token file above. A plain Node import does not exercise the server's shared
 runtime dependency resolution and cannot detect SDK mismatches.
 
@@ -256,13 +254,11 @@ selected paired connection. In the TUI or OpenCode Desktop, use
 `/notifications-status`, `/notifications-pause`, or `/notifications-enable`, or
 run the matching command from the command palette. Desktop also shows a
 notifications pill in the titlebar, or in the tab list footer with vertical
-tabs. The pill is green while delivery is enabled and yellow while it is paused,
-and clicking it switches the state. It is hidden while the broker is
+tabs. It reads `Notifications on` or `Notifications paused`. Clicking it
+switches the state. It is hidden while the broker is
 unreachable. Desktop calls the broker through the server plugin's
 `opencode-mobile-notifications` RPC, because a Desktop window cannot read the
-token file. The pill's color comes from a stylesheet that matches the Desktop
-app's titlebar markup, so a Desktop release that changes that markup leaves the
-pill in the default color. The Desktop part checks the state every 60 seconds to
+token file. The Desktop part checks the state every 60 seconds to
 pick up changes made with the broker CLI. Pausing discards pushes that have not yet been sent and
 does not replay requests after notifications are enabled again. A push already
 submitted to Expo, APNs, or FCM cannot be recalled.

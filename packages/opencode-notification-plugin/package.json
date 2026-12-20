@@ -14,25 +14,23 @@
       "import": "./dist/tui.js",
       "default": "./dist/tui.js"
     },
-    "./gui-experimental": "./dist/gui-experimental.cjs"
+    "./rpc": "./dist/rpc.js",
+    "./gui-experimental": "./dist/plugin.toml"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && vite build --config vite.gui.config.ts",
+    "build": "tsc -p tsconfig.build.json && tsc -p gui && cp gui/init.ts gui/plugin.toml dist/ && rm -f dist/gui-experimental.cjs",
     "coverage": "pnpm --filter @opencode2-mobile/notification-protocol build && vitest run --coverage --coverage.reporter=lcovonly --coverage.reportsDirectory=../../coverage/packages/opencode-notification-plugin",
     "test": "pnpm --filter @opencode2-mobile/notification-protocol build && vitest run",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json && tsc -p gui"
   },
   "dependencies": {
-    "@opencode/plugin": "2.2.5",
+    "@opencode/plugin": "2.6.6",
     "@opencode2-mobile/notification-protocol": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "26.0.0",
     "@vitest/coverage-v8": "4.1.10",
-    "solid-js": "1.9.18",
     "typescript": "7.0.2",
-    "vite": "8.3.5",
-    "vite-plugin-solid": "2.11.15",
     "vitest": "4.1.10"
   }
 }

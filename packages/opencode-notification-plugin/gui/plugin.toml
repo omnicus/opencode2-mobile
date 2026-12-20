@@ -1,0 +1,7 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "opencode-mobile-notifications"
+name = "Mobile notifications"
+version = "0.1.0"
+contract = "1.22"
+entry = "init.ts"
+capabilities = ["server-rpc"]
