@@ -212,8 +212,8 @@ importers:
   packages/opencode-adapter:
     dependencies:
       '@opencode/client':
-        specifier: 2.6.6
-        version: 2.6.6(effect@4.1.0)(solid-js@1.9.18)
+        specifier: 2.6.7
+        version: 2.6.7(effect@4.1.0)(solid-js@1.9.18)
     devDependencies:
       '@opencode2-mobile/test-fixtures':
         specifier: workspace:*
@@ -1545,8 +1545,8 @@ packages:
       solid-js:
         optional: true
 
-  '@opencode/client@2.6.6':
-    resolution: {integrity: sha512-m8X7AxB2ec/REbpHGnpalZPgzWJSgZzraGOkcza9kOObZLYcn/4VOZTzqILIe7sXXnjvxsVxeWyp0EGpMYTNNA==}
+  '@opencode/client@2.6.7':
+    resolution: {integrity: sha512-fNna0WhAGtfW6PTRwFM469bhlXDzK5JbXWQTCTVa5lJBYIEWr/fbSdeS9a2AVfXbUdD0KeD5e+0TQY5iVNhjmA==}
     peerDependencies:
       effect: 4.1.0
       solid-js: '>=1.9.0'
@@ -1585,14 +1585,14 @@ packages:
   '@opencode/protocol@2.2.5':
     resolution: {integrity: sha512-T3ET0kS1kj8sv7/d+c1T2he7TXoZ4Rki7zTqHuv8b0kWhg3Vk6o0t+T9KsEQdEat7PFksgH5haC2iSSdJOB7/w==}
 
-  '@opencode/protocol@2.6.6':
-    resolution: {integrity: sha512-v8oXcPVwGex6rbBZe8ds2imRK/1YS8ffPF7xH50AJ2LlfKQkPRB89WjAk8nxzw9qAEeL/0zVaVTxrx5ejE8TFA==}
+  '@opencode/protocol@2.6.7':
+    resolution: {integrity: sha512-RG/QTyeAax5sHiHyJpkhboiSHOxcrFGbMgHUGAWpLwkfcFZkBLIm2d0/sefzDb1BMyEnkltj7AOXeE4oOUBc8Q==}
 
   '@opencode/schema@2.2.5':
     resolution: {integrity: sha512-hlKk6cX28BwvOMOVG3Mtt4tEHxwY68Z6Gz5/cL32N8qfZexykCKsZai49Jms4/2gD8BzvVuBERnnlLDbdLstUA==}
 
-  '@opencode/schema@2.6.6':
-    resolution: {integrity: sha512-WafLKvbQoS/3aaVeWvpr1OiJ4bExPzv8BNov4eb3UwLthEr6VYbV6CKi9DiY1YwKLmNCOdC2G0xET9dC7adUaQ==}
+  '@opencode/schema@2.6.7':
+    resolution: {integrity: sha512-kxcds3f+0CW9Xq1muuxgroPVezREYdsEpi8mixQTXaoebEwO/1/6zDIkRq3O7DPokyYGkVkFyTz1FMbtbrDXUQ==}
 
   '@opencode/util@2.2.5':
     resolution: {integrity: sha512-RqbJ2EwxOs6oQMH1P4Yenkejit0oiAyxBTPXhzx4n6j4SOV0+Duz6lhftlJkAjTbq7Rw2b0Mzx4duOJUdw6s5A==}
@@ -7550,10 +7550,10 @@ snapshots:
       effect: 4.0.6
       solid-js: 1.9.18
 
-  '@opencode/client@2.6.6(effect@4.1.0)(solid-js@1.9.18)':
+  '@opencode/client@2.6.7(effect@4.1.0)(solid-js@1.9.18)':
     dependencies:
-      '@opencode/protocol': 2.6.6
-      '@opencode/schema': 2.6.6
+      '@opencode/protocol': 2.6.7
+      '@opencode/schema': 2.6.7
     optionalDependencies:
       effect: 4.1.0
       solid-js: 1.9.18
@@ -7584,9 +7584,9 @@ snapshots:
       '@opencode/schema': 2.2.5
       effect: 4.0.6
 
-  '@opencode/protocol@2.6.6':
+  '@opencode/protocol@2.6.7':
     dependencies:
-      '@opencode/schema': 2.6.6
+      '@opencode/schema': 2.6.7
       effect: 4.1.0
 
   '@opencode/schema@2.2.5':
@@ -7594,7 +7594,7 @@ snapshots:
       '@standard-schema/spec': 1.1.0
       effect: 4.0.6
 
-  '@opencode/schema@2.6.6':
+  '@opencode/schema@2.6.7':
     dependencies:
       '@standard-schema/spec': 1.1.0
       effect: 4.1.0
