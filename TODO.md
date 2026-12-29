@@ -1,5 +1,8 @@
 # Native Mobile Implementation TODO
 
+Development ended on December 29, 2026. Unchecked items record unfinished
+work at the time of retirement.
+
 This list is ordered to expose transport and lifecycle risks before investing in
 the full interface. Recheck the OpenCode V2 docs, published OpenAPI document, and
 installed generated client at the start of every integration milestone.

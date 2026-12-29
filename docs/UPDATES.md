@@ -1,5 +1,9 @@
 # Automatic compatibility updates
 
+> **Retired:** The release and publishing workflows are disabled. Installed
+> builds will receive no further updates. The steps below document the former
+> release process.
+
 The mobile app can receive JavaScript compatibility fixes through EAS Update.
 GitHub Actions checks stable OpenCode V2 releases, tests candidate upgrades, and
 publishes compatible updates to the `preview` channel. Neither publication nor

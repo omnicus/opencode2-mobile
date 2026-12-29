@@ -1,5 +1,14 @@
 # opencode2-mobile
 
+> **Retired December 29, 2026.** For iOS and Android, use the official
+> [OpenCode Mobile](https://github.com/anomalyco/opencode-mobile) apps.
+> This project no longer receives compatibility updates or security fixes.
+
+It was fun while it lasted. Thanks to everyone who tried the app, reported
+bugs, or helped build it.
+
+## About this archive
+
 A native Expo client for the OpenCode V2 HTTP API. The app runs on iOS and
 Android and connects directly to a user-configured OpenCode server. OpenCode V1
 is out of scope.
@@ -60,8 +69,7 @@ The app supports saved connections, a server-wide session inbox, session
 management, paginated transcripts, text prompts, permission and form responses, encrypted
 drafts, and optional self-hosted permission, form, and session-completion
 notifications. It stores Basic or Bearer
-credentials only in SecureStore. `TODO.md` tracks the remaining product and
-device-verification work.
+credentials only in SecureStore. `TODO.md` records where development stopped.
 
 ## Development
 
