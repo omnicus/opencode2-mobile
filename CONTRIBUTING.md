@@ -1,5 +1,8 @@
 # Contributing
 
+This project is retired and no longer accepts issues or pull requests.
+The development instructions below remain available for forks.
+
 Use Node 26.7.0 and pnpm 11.21.0 as pinned by the repository. Node 26 does not
 bundle Corepack. Install the pinned pnpm release if needed, then verify the
 project:

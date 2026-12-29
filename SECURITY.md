@@ -1,19 +1,15 @@
 # Security policy
 
-## Reporting a vulnerability
-
-Use GitHub private vulnerability reporting for security issues. Do not open a
-public issue for suspected credential exposure, pairing bypasses, authentication
-failures, unsafe notification routing, or data leakage.
-
-Do not include real credentials, pairing codes, push tokens, server addresses,
-prompts, file contents, session identifiers, or broker databases in a report.
-Use redacted logs and a minimal reproduction.
-
 ## Supported versions
 
-The project is pre-1.0 and currently supports the latest revision of `main`.
-Security fixes are not guaranteed to be backported to older preview builds.
+This project is retired. No version of the app, notification plugin, or
+self-hosted broker receives security fixes.
+
+## Retiring an installation
+
+Remove saved connections and revoke credentials dedicated to this app.
+If you ran the notification broker solely for this app, disable the plugin
+and stop the broker. Archiving the repository does not stop self-hosted services.
 
 ## Trust boundaries
 
